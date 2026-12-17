@@ -1,8 +1,9 @@
-const CACHE_NAME = 'mdp-shell-v9';
+const CACHE_NAME = 'mdp-shell-v11';
 
 const APP_SHELL_FILES = [
   './',
   './index.html',
+  './privacy.html',
   './manifest.webmanifest',
   './assets/icons/icon.svg',
   './assets/icons/icon-192.png',

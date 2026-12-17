@@ -68,7 +68,7 @@ export async function renderSettingsView(container) {
           <h2 class="card-title">Sicurezza e Backup Dati (JSON)</h2>
         </div>
         <p style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:14px;">
-          Tutti i tuoi dati sono salvati privatamente su questo dispositivo. Esporta periodicamente una copia JSON per conservarla o trasferirla tra PC e Galaxy A55.
+          Tutti i tuoi dati sono salvati privatamente su questo dispositivo. Esporta periodicamente una copia JSON per conservarla o trasferirla tra PC, Tablet e Mobile.
         </p>
         <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:16px;">
           <div>Ultimo backup esportato: <strong>${escapeHTML(formatDateTimeIT(lastBackupAt))}</strong></div>
@@ -120,9 +120,9 @@ export async function renderSettingsView(container) {
       <article class="card" style="grid-column: 1 / -1;">
         <div class="card-header" style="flex-wrap:wrap;">
           <div>
-            <h2 class="card-title">🔄 Sincronizzazione Google Drive (PC ↔ Galaxy A55 ↔ Tablet)</h2>
+            <h2 class="card-title">🔄 Sincronizzazione Google Drive (PC ↔ Tablet ↔ Mobile)</h2>
             <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:3px;">
-              Gratuita e privata (permesso ristretto <code>drive.file</code>: l'app vede solo il proprio file sul tuo Google Drive).
+              Gratuita e privata (permesso ristretto <code>drive.file</code>: ogni utente accede esclusivamente al proprio file sul proprio Google Drive personale).
             </p>
           </div>
           <span class="badge" style="${driveState.configured ? 'background:var(--accent-secondary-soft);color:var(--accent-secondary);' : ''}">
@@ -156,7 +156,7 @@ export async function renderSettingsView(container) {
           <summary style="cursor:pointer;font-weight:650;">Guida rapida (2 minuti) per creare il Client ID gratuito su Google Cloud</summary>
           <ol style="margin:10px 0 0 18px;padding:0;display:grid;gap:6px;color:var(--text-secondary);">
             <li>Apri <strong>console.cloud.google.com</strong> → crea un progetto (es. <em>My Digital Planner</em>) → abilita <strong>Google Drive API</strong>.</li>
-            <li>In <strong>Schermata consenso OAuth</strong> scegli <em>Esterno</em>, inserisci il nome app e aggiungi la tua email Gmail (e quelle di eventuali familiari) in <strong>Utenti di test</strong>.</li>
+            <li>In <strong>Schermata consenso OAuth</strong> scegli <em>Esterno</em>, inserisci il nome app e clicca <strong>Pubblica app</strong> (stato <em>In produzione</em>): così chiunque potrà collegare il proprio Google Drive personale senza dover aggiungere email manualmente.</li>
             <li>In <strong>Credenziali → Crea credenziali → ID client OAuth → Applicazione Web</strong> aggiungi queste <em>Origini JavaScript autorizzate</em>:
               <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
                 <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">${escapeHTML(TARGET_GITHUB_ORIGIN)}</code>
@@ -170,10 +170,10 @@ export async function renderSettingsView(container) {
         </details>
       </article>
 
-      <!-- Installazione PWA su PC, Tablet e Galaxy A55 -->
+      <!-- Installazione PWA su PC, Tablet e Mobile -->
       <article class="card" style="grid-column: 1 / -1;">
         <div class="card-header" style="flex-wrap:wrap;">
-          <h2 class="card-title">Installazione App (PWA) su PC Windows, Tablet e Galaxy A55</h2>
+          <h2 class="card-title">Installazione App (PWA) su PC, Tablet e Mobile</h2>
           ${
             window.__MDP_PWA__?.isStandalone()
               ? `<span class="badge" style="background:var(--accent-secondary-soft);color:var(--accent-secondary);">✓ App installata (Standalone)</span>`
@@ -182,11 +182,11 @@ export async function renderSettingsView(container) {
         </div>
         <div style="font-size:0.89rem;color:var(--text-secondary);display:grid;gap:8px;line-height:1.6;">
           <div>
-            <strong>1. Su questo PC Windows (Chrome o Edge):</strong> clicca il pulsante qui sopra oppure l’icona <em>"Installa My Digital Planner"</em> a destra nella barra degli indirizzi per averla sul Desktop e nel menu Start anche offline.
+            <strong>1. Su PC (Windows, macOS, Linux — Chrome o Edge):</strong> clicca il pulsante qui sopra oppure l’icona <em>"Installa My Digital Planner"</em> nella barra degli indirizzi per usarla come app desktop anche offline.
           </div>
           <div>
-            <strong>2. Sul tuo Samsung Galaxy A55 e Tablet Samsung (tramite GitHub Pages gratuito in HTTPS):</strong>
-            carica questa cartella in un repository GitHub (ricordandoti di eliminare <code>Avvia-Planner.bat</code>), attiva <em>Settings → Pages</em>, apri il link <code>https://tuonome.github.io/...</code> su Chrome sul Galaxy A55 e tocca <strong>"Installa app"</strong> dal menu del browser. I tuoi dati resteranno salvati esclusivamente nella memoria locale del telefono/PC.
+            <strong>2. Su Mobile e Tablet (Android, iPhone e iPad):</strong>
+            apri l'indirizzo web nel browser e seleziona <strong>"Installa app"</strong> dal menu (su Android Chrome/Edge) oppure tocca <strong>Condividi → "Aggiungi alla schermata Home"</strong> (su iPhone/iPad con Safari). I tuoi dati restano privati sul dispositivo e sincronizzabili sul tuo Google Drive personale.
           </div>
         </div>
       </article>

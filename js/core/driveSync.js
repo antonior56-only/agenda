@@ -12,7 +12,8 @@ import { nowISO } from './utils.js';
  * Permesso minimo: "drive.file" (accede esclusivamente al file creato da questa applicazione).
  */
 
-export const DEFAULT_GOOGLE_CLIENT_ID = '';
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '420583579743-74121n8adoa3m9jnm226j1glbssnqiia.apps.googleusercontent.com';
 export const SYNC_FILE_NAME = 'my-digital-planner-sync.json';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const TARGET_GITHUB_ORIGIN = 'https://antonior56-only.github.io';

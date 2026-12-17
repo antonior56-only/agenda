@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Norme sulla Privacy · My Digital Planner</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
+  <link rel="stylesheet" href="./css/variables.css">
+  <link rel="stylesheet" href="./css/base.css">
+  <link rel="stylesheet" href="./css/components.css">
+  <style>
+    body { padding: 32px 18px 60px; max-width: 820px; margin: 0 auto; }
+    .privacy-card { line-height: 1.72; display: grid; gap: 16px; }
+    .privacy-card h2 { font-family: var(--font-serif); font-size: 1.15rem; margin-top: 8px; }
+    .privacy-card ul { margin: 0 0 0 20px; padding: 0; display: grid; gap: 6px; color: var(--text-secondary); }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Norme sulla Privacy</h1>
+      <p class="page-subtitle">My Digital Planner — Applicazione Web Progressiva (PWA) personale</p>
+    </div>
+    <a href="./index.html" class="btn btn-secondary">← Torna all'Agenda</a>
+  </header>
+
+  <main class="card privacy-card">
+    <p>
+      <strong>My Digital Planner</strong> è un'agenda digitale personale progettata secondo il principio <em>Local-First</em>:
+      la riservatezza dei tuoi dati è garantita fin dalla progettazione.
+    </p>
+
+    <h2>1. Dove vengono salvati i tuoi dati</h2>
+    <p style="color:var(--text-secondary);">
+      Tutti i contenuti inseriti nell'applicazione (appuntamenti, attività, obiettivi, abitudini, movimenti finanziari, diario, note, viaggi e documenti)
+      sono memorizzati <strong>esclusivamente nella memoria locale del tuo browser (IndexedDB e LocalStorage)</strong> sul dispositivo in uso.
+      L'applicazione non dispone di server proprietari, non raccoglie dati personali, non utilizza cookie di profilazione e non include tracciamenti pubblicitari o di analisi di terze parti.
+    </p>
+
+    <h2>2. Sincronizzazione opzionale con Google Drive</h2>
+    <p style="color:var(--text-secondary);">
+      Se decidi volontariamente di attivare la sincronizzazione tra i tuoi dispositivi tramite Google Drive:
+    </p>
+    <ul>
+      <li>L'applicazione utilizza esclusivamente il permesso ristretto <code>https://www.googleapis.com/auth/drive.file</code>.</li>
+      <li>L'applicazione può leggere e aggiornare <strong>solo ed esclusivamente</strong> il file di sincronizzazione da essa creato (<code>my-digital-planner-sync.json</code>) all'interno del tuo Google Drive personale.</li>
+      <li>L'applicazione non può visualizzare, leggere o modificare alcun altro file o cartella del tuo Google Drive.</li>
+      <li>Nessuno sviluppatore o soggetto terzo ha accesso al tuo token Google o ai tuoi file sincronizzati: lo scambio avviene direttamente tra il tuo browser e i server ufficiali di Google.</li>
+    </ul>
+
+    <h2>3. Dettatura e sintesi vocale</h2>
+    <p style="color:var(--text-secondary);">
+      Le funzioni di ascolto e dettatura utilizzano le Web Speech API standard integrate nel tuo browser. Nessuna registrazione audio viene archiviata dall'applicazione.
+    </p>
+
+    <h2>4. Controllo, esportazione ed eliminazione dei dati</h2>
+    <p style="color:var(--text-secondary);">
+      Hai in ogni momento il pieno controllo dei tuoi dati: puoi esportarli integralmente in formato JSON o CSV dalla sezione <em>Backup e Opzioni</em>,
+      scollegare la sessione Google Drive oppure cancellare i dati locali direttamente dalle impostazioni del browser o rimuovendo il file <code>my-digital-planner-sync.json</code> dal tuo Google Drive.
+    </p>
+
+    <p style="font-size:0.84rem;color:var(--text-muted);border-top:1px solid var(--border-subtle);padding-top:12px;">
+      Ultimo aggiornamento: Dicembre 2026 · My Digital Planner
+    </p>
+  </main>
+</body>
+</html>
