@@ -9,6 +9,7 @@ import {
   disconnectDrive,
   getDriveSyncState,
   saveClientId,
+  setAutoSyncEnabled,
   syncWithGoogleDrive,
   TARGET_GITHUB_ORIGIN
 } from '../core/driveSync.js';
@@ -126,7 +127,15 @@ export async function renderSettingsView(container) {
             </p>
           </div>
           <span class="badge" style="${driveState.configured ? 'background:var(--accent-secondary-soft);color:var(--accent-secondary);' : ''}">
-            ${driveState.connected ? '✓ Connesso a Google Drive' : driveState.configured ? 'Pronto per sincronizzare' : 'Da configurare'}
+            ${
+              driveState.connected
+                ? '✓ Connesso a Google Drive'
+                : driveState.needsReconnect
+                  ? 'Sessione scaduta: ricollega Drive'
+                  : driveState.configured
+                    ? 'Pronto per sincronizzare'
+                    : 'Da configurare'
+            }
           </span>
         </div>
 
@@ -151,6 +160,16 @@ export async function renderSettingsView(container) {
             Ultima sincronizzazione Drive: <strong>${escapeHTML(formatDateTimeIT(driveState.lastDriveSyncAt))}</strong>
           </span>
         </div>
+
+        <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;cursor:pointer;font-size:0.88rem;">
+          <input type="checkbox" id="chk-drive-autosync" ${driveState.autoSyncEnabled ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:var(--accent-primary);">
+          <span>
+            <strong>Attiva sincronizzazione automatica</strong>
+            <span style="display:block;font-size:0.81rem;color:var(--text-muted);margin-top:2px;">
+              Sincronizza automaticamente in background dopo ogni modifica (attesa 4s), all'apertura dell'app e al ritorno online. Per sicurezza Google, la sessione scade dopo circa 1 ora: se richiesto, basta 1 clic su «Ricollega Drive».
+            </span>
+          </span>
+        </label>
 
         <details style="background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;font-size:0.86rem;line-height:1.6;">
           <summary style="cursor:pointer;font-weight:650;">Guida rapida (2 minuti) per creare il Client ID gratuito su Google Cloud</summary>
@@ -370,6 +389,15 @@ export async function renderSettingsView(container) {
     disconnectDrive();
     showToast('Sessione Google Drive scollegata.');
     renderSettingsView(container);
+  });
+
+  container.querySelector('#chk-drive-autosync')?.addEventListener('change', (e) => {
+    const enabled = setAutoSyncEnabled(e.target.checked);
+    showToast(
+      enabled
+        ? 'Sincronizzazione automatica attivata.'
+        : 'Sincronizzazione automatica disattivata (resta sempre disponibile il pulsante manuale).'
+    );
   });
 
   container.querySelectorAll('[data-copy-text]').forEach((btn) => {

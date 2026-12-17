@@ -19,12 +19,48 @@ export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const TARGET_GITHUB_ORIGIN = 'https://antonior56-only.github.io';
 
 const LS_CLIENT_ID_KEY = 'mdp_gdrive_client_id';
+const LS_AUTOSYNC_KEY = 'mdp_gdrive_autosync';
+const LS_EVER_CONNECTED_KEY = 'mdp_gdrive_ever_connected';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+const IGNORED_AUTOSYNC_SOURCES = new Set(['drive-sync', 'backup', 'restore']);
 
 let cachedAccessToken = null;
 let tokenExpiresAtMs = 0;
 let isSyncingNow = false;
+let needsReconnectFlag = false;
 let gisLoadPromise = null;
+
+export function isAutoSyncEnabled() {
+  try {
+    const raw = localStorage.getItem(LS_AUTOSYNC_KEY);
+    if (raw === '0' || raw === 'false') return false;
+  } catch (_) {}
+  return true;
+}
+
+export function setAutoSyncEnabled(enabled) {
+  const next = Boolean(enabled);
+  try {
+    localStorage.setItem(LS_AUTOSYNC_KEY, next ? '1' : '0');
+  } catch (_) {}
+  store.emit('drive:status', { autoSyncEnabled: next });
+  return next;
+}
+
+export function hasEverConnectedDrive() {
+  try {
+    return localStorage.getItem(LS_EVER_CONNECTED_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function markEverConnected(connected) {
+  try {
+    if (connected) localStorage.setItem(LS_EVER_CONNECTED_KEY, '1');
+    else localStorage.removeItem(LS_EVER_CONNECTED_KEY);
+  } catch (_) {}
+}
 
 export function getConfiguredClientId() {
   try {
@@ -63,7 +99,10 @@ export async function getDriveSyncState() {
     clientId,
     connected: hasValidAccessToken(),
     syncing: isSyncingNow,
-    lastDriveSyncAt
+    lastDriveSyncAt,
+    autoSyncEnabled: isAutoSyncEnabled(),
+    everConnected: hasEverConnectedDrive(),
+    needsReconnect: needsReconnectFlag
   };
 }
 
@@ -121,7 +160,9 @@ export async function requestDriveAccessToken({ promptConsent = false } = {}) {
           }
           cachedAccessToken = resp.access_token;
           tokenExpiresAtMs = Date.now() + Number(resp.expires_in || 3500) * 1000;
-          store.emit('drive:status', { connected: true });
+          needsReconnectFlag = false;
+          markEverConnected(true);
+          store.emit('drive:status', { connected: true, needsReconnect: false });
           resolve(cachedAccessToken);
         },
         error_callback: () => {
@@ -144,7 +185,61 @@ export function disconnectDrive() {
   }
   cachedAccessToken = null;
   tokenExpiresAtMs = 0;
-  store.emit('drive:status', { connected: false });
+  needsReconnectFlag = false;
+  markEverConnected(false);
+  store.emit('drive:status', { connected: false, needsReconnect: false });
+}
+
+export async function trySilentAccessToken() {
+  const clientId = getConfiguredClientId();
+  if (!clientId || !navigator.onLine || !hasEverConnectedDrive()) {
+    return null;
+  }
+  if (hasValidAccessToken()) {
+    return cachedAccessToken;
+  }
+
+  try {
+    await loadGoogleIdentityScript();
+  } catch (_) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (token) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(token);
+    };
+
+    const timer = setTimeout(() => finish(null), 10000);
+
+    try {
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: DRIVE_SCOPE,
+        callback: (resp) => {
+          if (resp?.error || !resp?.access_token) {
+            finish(null);
+            return;
+          }
+          cachedAccessToken = resp.access_token;
+          tokenExpiresAtMs = Date.now() + Number(resp.expires_in || 3500) * 1000;
+          needsReconnectFlag = false;
+          markEverConnected(true);
+          store.emit('drive:status', { connected: true, needsReconnect: false });
+          finish(cachedAccessToken);
+        },
+        error_callback: () => finish(null)
+      });
+
+      tokenClient.requestAccessToken({ prompt: 'none' });
+    } catch (_) {
+      finish(null);
+    }
+  });
 }
 
 /* ==================== TRASPORTO GOOGLE DRIVE API v3 ==================== */
@@ -252,8 +347,14 @@ export async function syncWithDriveTransport(transport) {
 
     const syncedAt = nowISO();
     await setMeta('lastDriveSyncAt', syncedAt);
+    needsReconnectFlag = false;
     store.emit('data:changed', { source: 'drive-sync' });
-    store.emit('drive:status', { syncing: false, connected: true, lastDriveSyncAt: syncedAt });
+    store.emit('drive:status', {
+      syncing: false,
+      connected: true,
+      needsReconnect: false,
+      lastDriveSyncAt: syncedAt
+    });
 
     return {
       fileId: uploaded?.id || remoteMeta?.id || null,
@@ -270,4 +371,125 @@ export async function syncWithGoogleDrive({ promptConsent = false } = {}) {
   const token = await requestDriveAccessToken({ promptConsent });
   const transport = createGoogleDriveTransport(token);
   return syncWithDriveTransport(transport);
+}
+
+/**
+ * Sincronizzazione automatica silenziosa: non apre mai popup invasivi.
+ * Se il token Google (~1 ora) richiede una nuova conferma dell'utente,
+ * imposta lo stato "needsReconnect" così basta 1 clic sul pulsante Drive.
+ */
+export async function syncWithGoogleDriveSilent() {
+  if (!navigator.onLine || !isAutoSyncEnabled() || !getConfiguredClientId() || !hasEverConnectedDrive()) {
+    return { skipped: true, reason: 'inactive' };
+  }
+  if (isSyncingNow) {
+    return { skipped: true, reason: 'busy' };
+  }
+
+  const token = hasValidAccessToken() ? cachedAccessToken : await trySilentAccessToken();
+  if (!token) {
+    needsReconnectFlag = true;
+    store.emit('drive:status', { connected: false, needsReconnect: true });
+    return { skipped: true, reason: 'needs-reconnect' };
+  }
+
+  try {
+    const transport = createGoogleDriveTransport(token);
+    return await syncWithDriveTransport(transport);
+  } catch (err) {
+    if (!hasValidAccessToken()) {
+      needsReconnectFlag = true;
+      store.emit('drive:status', { connected: false, needsReconnect: true });
+      return { skipped: true, reason: 'needs-reconnect' };
+    }
+    return { skipped: true, reason: 'error', error: err?.message || 'Errore sincronizzazione' };
+  }
+}
+
+/**
+ * Scheduler con debounce, protezione anti-loop e coda per modifiche durante il sync.
+ */
+export function createAutoSyncController({
+  delayMs = 4000,
+  minVisibilityIntervalMs = 120000,
+  onSync,
+  now = () => Date.now()
+} = {}) {
+  let debounceTimer = null;
+  let inFlight = false;
+  let pendingResync = false;
+  let lastAttemptMs = 0;
+  let disposed = false;
+
+  const runNow = async () => {
+    if (disposed || typeof onSync !== 'function') return;
+    if (inFlight) {
+      pendingResync = true;
+      return;
+    }
+    inFlight = true;
+    lastAttemptMs = now();
+    try {
+      await onSync();
+    } catch (_) {
+      // Gestito internamente in modalità silenziosa
+    } finally {
+      inFlight = false;
+      if (pendingResync && !disposed) {
+        pendingResync = false;
+        runNow();
+      }
+    }
+  };
+
+  return {
+    notifyLocalChange(payload) {
+      if (disposed) return false;
+      if (payload?.source && IGNORED_AUTOSYNC_SOURCES.has(payload.source)) {
+        return false;
+      }
+      if (inFlight) {
+        pendingResync = true;
+        return true;
+      }
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        runNow();
+      }, delayMs);
+      return true;
+    },
+
+    notifyAppVisible() {
+      if (disposed) return false;
+      if (lastAttemptMs > 0 && now() - lastAttemptMs < minVisibilityIntervalMs) {
+        return false;
+      }
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      runNow();
+      return true;
+    },
+
+    notifyBackOnline() {
+      if (disposed) return false;
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      runNow();
+      return true;
+    },
+
+    dispose() {
+      disposed = true;
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      pendingResync = false;
+    }
+  };
 }

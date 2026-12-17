@@ -1,5 +1,12 @@
 import { openDatabase, requestPersistentStorage } from './core/db.js';
-import { getConfiguredClientId, syncWithGoogleDrive } from './core/driveSync.js';
+import {
+  createAutoSyncController,
+  getConfiguredClientId,
+  hasEverConnectedDrive,
+  isAutoSyncEnabled,
+  syncWithGoogleDrive,
+  syncWithGoogleDriveSilent
+} from './core/driveSync.js';
 import { startReminderWatcher } from './core/notifications.js';
 import { store } from './core/store.js';
 import { addDays, todayLocalISO } from './core/utils.js';
@@ -138,22 +145,31 @@ async function bootstrap() {
     }
   });
 
-  // Pulsante rapido sincronizzazione Google Drive
+  // Pulsante rapido sincronizzazione Google Drive + Auto-Sync
   const syncDesktopBtn = document.getElementById('btn-drive-sync-desktop') || document.getElementById('btn-drive-sync-sidebar');
   const syncMobileBtn = document.getElementById('btn-drive-sync-mobile');
+  let syncBtnState = { syncing: false, needsReconnect: false };
 
   const refreshSyncButtons = (status = {}) => {
+    syncBtnState = { ...syncBtnState, ...status };
     const visible = Boolean(getConfiguredClientId());
     if (syncDesktopBtn) {
       syncDesktopBtn.style.display = visible ? 'inline-flex' : 'none';
-      syncDesktopBtn.classList.toggle('is-syncing', Boolean(status.syncing));
-      syncDesktopBtn.disabled = Boolean(status.syncing);
-      syncDesktopBtn.textContent = status.syncing ? '🔄 Sincronizzazione...' : '🔄 Sincronizza Drive';
+      syncDesktopBtn.classList.toggle('is-syncing', Boolean(syncBtnState.syncing));
+      syncDesktopBtn.disabled = Boolean(syncBtnState.syncing);
+      syncDesktopBtn.textContent = syncBtnState.syncing
+        ? '🔄 Sincronizzazione...'
+        : syncBtnState.needsReconnect
+          ? '🔄 Ricollega Drive'
+          : '🔄 Sincronizza Drive';
     }
     if (syncMobileBtn) {
       syncMobileBtn.style.display = visible ? 'inline-flex' : 'none';
-      syncMobileBtn.classList.toggle('is-syncing', Boolean(status.syncing));
-      syncMobileBtn.disabled = Boolean(status.syncing);
+      syncMobileBtn.classList.toggle('is-syncing', Boolean(syncBtnState.syncing));
+      syncMobileBtn.disabled = Boolean(syncBtnState.syncing);
+      syncMobileBtn.title = syncBtnState.needsReconnect
+        ? 'Sessione Google scaduta: tocca per ricollegare Drive'
+        : 'Sincronizza con Google Drive';
     }
   };
 
@@ -170,12 +186,28 @@ async function bootstrap() {
     }
   };
 
+  const autoSync = createAutoSyncController({
+    delayMs: 4000,
+    minVisibilityIntervalMs: 120000,
+    onSync: () => syncWithGoogleDriveSilent()
+  });
+
   syncDesktopBtn?.addEventListener('click', runQuickDriveSync);
   syncMobileBtn?.addEventListener('click', runQuickDriveSync);
   store.on('drive:status', refreshSyncButtons);
+  store.on('data:changed', (payload) => autoSync.notifyLocalChange(payload));
   refreshSyncButtons();
 
-  window.addEventListener('online', updateConnectionIndicator);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      autoSync.notifyAppVisible();
+    }
+  });
+
+  window.addEventListener('online', () => {
+    updateConnectionIndicator();
+    autoSync.notifyBackOnline();
+  });
   window.addEventListener('offline', updateConnectionIndicator);
   updateConnectionIndicator();
 
@@ -183,6 +215,9 @@ async function bootstrap() {
     await openDatabase();
     requestPersistentStorage();
     await initRouter();
+    if (hasEverConnectedDrive() && isAutoSyncEnabled()) {
+      setTimeout(() => autoSync.notifyAppVisible(), 2000);
+    }
     startReminderWatcher(() => {
       const today = todayLocalISO();
       return plannerService.getEvents({
