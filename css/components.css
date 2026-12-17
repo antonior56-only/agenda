@@ -544,3 +544,8 @@
   background: var(--accent-secondary);
   color: #fff;
 }
+
+.is-syncing {
+  opacity: 0.72;
+  cursor: wait;
+}

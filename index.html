@@ -114,6 +114,10 @@
         </a>
       </nav>
 
+      <button type="button" class="btn btn-sm pwa-install-btn" id="btn-drive-sync-sidebar" style="display:none;" title="Sincronizza i tuoi dati con Google Drive">
+        🔄 Sincronizza Drive
+      </button>
+
       <button type="button" class="btn btn-sm pwa-install-btn" id="btn-pwa-install-sidebar" style="display:none;">
         📲 Installa App
       </button>
@@ -139,6 +143,7 @@
         </div>
         <div class="mobile-topbar-actions">
           <span class="status-dot online" id="connection-dot-mobile" title="Stato rete"></span>
+          <button type="button" class="btn-icon-only" id="btn-drive-sync-mobile" style="display:none;" title="Sincronizza con Google Drive" aria-label="Sincronizza Google Drive">🔄</button>
           <button type="button" class="btn-icon-only" id="btn-global-search-mobile" title="Ricerca globale" aria-label="Ricerca globale">🔍</button>
           <button type="button" class="btn-icon-only" id="btn-theme-toggle-mobile" aria-label="Cambia tema">
             <span id="theme-icon-mobile" aria-hidden="true">☾</span>

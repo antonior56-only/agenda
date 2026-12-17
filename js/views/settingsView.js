@@ -6,6 +6,13 @@ import {
 } from '../core/backup.js';
 import { getMeta, getStorageInfo, requestPersistentStorage } from '../core/db.js';
 import {
+  disconnectDrive,
+  getDriveSyncState,
+  saveClientId,
+  syncWithGoogleDrive,
+  TARGET_GITHUB_ORIGIN
+} from '../core/driveSync.js';
+import {
   getAvailableItalianVoices,
   getVoicePrefs,
   isDictationSupported,
@@ -31,11 +38,12 @@ const WARM_PALETTE = [
 ];
 
 export async function renderSettingsView(container) {
-  const [categories, lastBackupAt, lastRestoreAt, storageInfo] = await Promise.all([
+  const [categories, lastBackupAt, lastRestoreAt, storageInfo, driveState] = await Promise.all([
     plannerService.getCategories(),
     getMeta('lastBackupAt'),
     getMeta('lastRestoreAt'),
-    getStorageInfo()
+    getStorageInfo(),
+    getDriveSyncState()
   ]);
 
   const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
@@ -106,6 +114,60 @@ export async function renderSettingsView(container) {
               : ''
           }
         </div>
+      </article>
+
+      <!-- Sincronizzazione Cloud Gratuita con Google Drive -->
+      <article class="card" style="grid-column: 1 / -1;">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">🔄 Sincronizzazione Google Drive (PC ↔ Galaxy A55 ↔ Tablet)</h2>
+            <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:3px;">
+              Gratuita e privata (permesso ristretto <code>drive.file</code>: l'app vede solo il proprio file sul tuo Google Drive).
+            </p>
+          </div>
+          <span class="badge" style="${driveState.configured ? 'background:var(--accent-secondary-soft);color:var(--accent-secondary);' : ''}">
+            ${driveState.connected ? '✓ Connesso a Google Drive' : driveState.configured ? 'Pronto per sincronizzare' : 'Da configurare'}
+          </span>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="form-field">
+            <label for="gdrive-client-id">Google OAuth Client ID (Web)</label>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <input id="gdrive-client-id" class="input" style="flex:1;min-width:240px;" type="text" value="${escapeHTML(driveState.clientId)}" placeholder="es. 1234567890-abcdef.apps.googleusercontent.com">
+              <button type="button" class="btn btn-secondary" id="btn-save-client-id">Salva ID</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;">
+          <button type="button" class="btn btn-primary" id="btn-drive-sync-now" ${driveState.configured ? '' : 'disabled'}>🔄 Sincronizza ora con Google Drive</button>
+          ${
+            driveState.connected
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-drive-disconnect">Scollega sessione</button>`
+              : ''
+          }
+          <span style="font-size:0.83rem;color:var(--text-muted);">
+            Ultima sincronizzazione Drive: <strong>${escapeHTML(formatDateTimeIT(driveState.lastDriveSyncAt))}</strong>
+          </span>
+        </div>
+
+        <details style="background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;font-size:0.86rem;line-height:1.6;">
+          <summary style="cursor:pointer;font-weight:650;">Guida rapida (2 minuti) per creare il Client ID gratuito su Google Cloud</summary>
+          <ol style="margin:10px 0 0 18px;padding:0;display:grid;gap:6px;color:var(--text-secondary);">
+            <li>Apri <strong>console.cloud.google.com</strong> → crea un progetto (es. <em>My Digital Planner</em>) → abilita <strong>Google Drive API</strong>.</li>
+            <li>In <strong>Schermata consenso OAuth</strong> scegli <em>Esterno</em>, inserisci il nome app e aggiungi la tua email Gmail (e quelle di eventuali familiari) in <strong>Utenti di test</strong>.</li>
+            <li>In <strong>Credenziali → Crea credenziali → ID client OAuth → Applicazione Web</strong> aggiungi queste <em>Origini JavaScript autorizzate</em>:
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">${escapeHTML(TARGET_GITHUB_ORIGIN)}</code>
+                <button type="button" class="btn btn-secondary btn-sm" data-copy-text="${escapeHTML(TARGET_GITHUB_ORIGIN)}">Copia URL GitHub</button>
+                <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">http://127.0.0.1:8765</code>
+                <button type="button" class="btn btn-secondary btn-sm" data-copy-text="http://127.0.0.1:8765">Copia URL Locale</button>
+              </div>
+            </li>
+            <li>Copia l'<strong>ID client</strong> generato (<code>...apps.googleusercontent.com</code>), incollalo nel campo qui sopra e clicca <strong>Salva ID</strong>.</li>
+          </ol>
+        </details>
       </article>
 
       <!-- Installazione PWA su PC, Tablet e Galaxy A55 -->
@@ -270,6 +332,55 @@ export async function renderSettingsView(container) {
 
   container.querySelector('#btn-settings-install-pwa')?.addEventListener('click', () => {
     window.__MDP_PWA__?.triggerInstall();
+  });
+
+  // Sincronizzazione Google Drive
+  container.querySelector('#btn-save-client-id')?.addEventListener('click', () => {
+    try {
+      const val = container.querySelector('#gdrive-client-id')?.value || '';
+      saveClientId(val);
+      showToast(val.trim() ? 'Client ID Google salvato!' : 'Client ID rimosso.');
+      renderSettingsView(container);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  container.querySelector('#btn-drive-sync-now')?.addEventListener('click', async () => {
+    const btn = container.querySelector('#btn-drive-sync-now');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '🔄 Sincronizzazione in corso...';
+    }
+    try {
+      const res = await syncWithGoogleDrive();
+      showToast(
+        res.mergedFromRemote
+          ? 'Sincronizzazione completata! Dati allineati con Google Drive.'
+          : 'Primo file sincronizzato su Google Drive!'
+      );
+      renderSettingsView(container);
+    } catch (err) {
+      showToast(err.message || 'Errore sincronizzazione Google Drive.', 'error', 4800);
+      renderSettingsView(container);
+    }
+  });
+
+  container.querySelector('#btn-drive-disconnect')?.addEventListener('click', () => {
+    disconnectDrive();
+    showToast('Sessione Google Drive scollegata.');
+    renderSettingsView(container);
+  });
+
+  container.querySelectorAll('[data-copy-text]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copyText);
+        showToast(`Copiato: ${btn.dataset.copyText}`);
+      } catch (_) {
+        showToast(btn.dataset.copyText, 'info');
+      }
+    });
   });
 
   // Selezione e validazione file JSON per ripristino

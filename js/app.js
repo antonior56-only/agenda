@@ -1,4 +1,5 @@
 import { openDatabase, requestPersistentStorage } from './core/db.js';
+import { getConfiguredClientId, syncWithGoogleDrive } from './core/driveSync.js';
 import { startReminderWatcher } from './core/notifications.js';
 import { store } from './core/store.js';
 import { addDays, todayLocalISO } from './core/utils.js';
@@ -136,6 +137,43 @@ async function bootstrap() {
       openGlobalSearchModal();
     }
   });
+
+  // Pulsante rapido sincronizzazione Google Drive
+  const syncDesktopBtn = document.getElementById('btn-drive-sync-desktop') || document.getElementById('btn-drive-sync-sidebar');
+  const syncMobileBtn = document.getElementById('btn-drive-sync-mobile');
+
+  const refreshSyncButtons = (status = {}) => {
+    const visible = Boolean(getConfiguredClientId());
+    if (syncDesktopBtn) {
+      syncDesktopBtn.style.display = visible ? 'inline-flex' : 'none';
+      syncDesktopBtn.classList.toggle('is-syncing', Boolean(status.syncing));
+      syncDesktopBtn.disabled = Boolean(status.syncing);
+      syncDesktopBtn.textContent = status.syncing ? '🔄 Sincronizzazione...' : '🔄 Sincronizza Drive';
+    }
+    if (syncMobileBtn) {
+      syncMobileBtn.style.display = visible ? 'inline-flex' : 'none';
+      syncMobileBtn.classList.toggle('is-syncing', Boolean(status.syncing));
+      syncMobileBtn.disabled = Boolean(status.syncing);
+    }
+  };
+
+  const runQuickDriveSync = async () => {
+    try {
+      const res = await syncWithGoogleDrive();
+      showToast(
+        res.mergedFromRemote
+          ? 'Sincronizzazione completata! Dati uniti con Google Drive.'
+          : 'Primo backup sincronizzato su Google Drive!'
+      );
+    } catch (err) {
+      showToast(err.message || 'Errore sincronizzazione Google Drive.', 'error', 4500);
+    }
+  };
+
+  syncDesktopBtn?.addEventListener('click', runQuickDriveSync);
+  syncMobileBtn?.addEventListener('click', runQuickDriveSync);
+  store.on('drive:status', refreshSyncButtons);
+  refreshSyncButtons();
 
   window.addEventListener('online', updateConnectionIndicator);
   window.addEventListener('offline', updateConnectionIndicator);
