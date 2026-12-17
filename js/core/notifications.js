@@ -87,6 +87,66 @@ export function downloadEventICS(ev) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const GCAL_FREQ_MAP = {
+  daily: 'DAILY',
+  weekly: 'WEEKLY',
+  monthly: 'MONTHLY',
+  yearly: 'YEARLY'
+};
+
+/**
+ * Costruisce il link diretto precompilato per salvare un singolo evento su Google Calendar
+ * (apre direttamente l'app Google Calendar su Android/iPhone o il browser su PC).
+ */
+export function buildGoogleCalendarUrl(ev) {
+  const dateYMD = /^\d{4}-\d{2}-\d{2}$/.test(ev?.date || '') ? ev.date : todayLocalISO();
+  const startHHMM = /^\d{2}:\d{2}$/.test(ev?.startTime || '') ? ev.startTime : '09:00';
+  const [sh, sm] = startHHMM.split(':').map(Number);
+  const durMin = Math.max(5, Number(ev?.durationMin || 60));
+  const totalEndMin = sh * 60 + sm + durMin;
+  const daysCrossed = Math.floor(totalEndMin / 1440);
+  const endDateYMD = daysCrossed > 0 ? addDays(dateYMD, daysCrossed) : dateYMD;
+
+  const dtStart = toICSLocalDateTime(dateYMD, startHHMM);
+  const endHHMM = computeEndTime(startHHMM, durMin);
+  const dtEnd = toICSLocalDateTime(endDateYMD, endHHMM);
+
+  let tz = 'Europe/Rome';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+  } catch (_) {}
+
+  const params = new URLSearchParams();
+  params.set('action', 'TEMPLATE');
+  params.set('text', String(ev?.title || 'Appuntamento').trim());
+  params.set('dates', `${dtStart}/${dtEnd}`);
+  params.set('ctz', tz);
+
+  if (ev?.location && String(ev.location).trim()) {
+    params.set('location', String(ev.location).trim());
+  }
+  if (ev?.description && String(ev.description).trim()) {
+    params.set('details', String(ev.description).trim());
+  }
+
+  const freq = GCAL_FREQ_MAP[ev?.recurrence];
+  if (freq) {
+    let rrule = `RRULE:FREQ=${freq}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ev?.recurrenceUntil || '')) {
+      rrule += `;UNTIL=${ev.recurrenceUntil.replace(/-/g, '')}T235959Z`;
+    }
+    params.set('recur', rrule);
+  }
+
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function openEventInGoogleCalendar(ev) {
+  const url = buildGoogleCalendarUrl(ev);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return url;
+}
+
 export function getNotificationSupportInfo() {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return { supported: false, permission: 'unsupported' };

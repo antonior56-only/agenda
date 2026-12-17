@@ -1,4 +1,4 @@
-import { downloadEventICS } from '../core/notifications.js';
+import { downloadEventICS, openEventInGoogleCalendar } from '../core/notifications.js';
 import { RECURRENCE_LABELS } from '../core/recurrence.js';
 import { buildEventSpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
@@ -236,6 +236,18 @@ export async function renderAgendaView(container) {
     });
   });
 
+  container.querySelectorAll('[data-gcal-event]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const ev = events.find(
+        (x) => (x.masterId || x.id) === btn.dataset.gcalEvent && x.date === btn.dataset.occDate
+      );
+      if (ev) {
+        openEventInGoogleCalendar(ev);
+      }
+    });
+  });
+
   container.querySelectorAll('[data-speak-event]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -446,6 +458,7 @@ function renderDayStage(dateYMD, events, categoriesMap, notesByEvent) {
                         }
                       </div>
                       <div class="item-actions">
+                        <button type="button" class="btn-icon-only" style="width:32px;height:32px;" data-gcal-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" title="Aggiungi a Google Calendar" aria-label="Aggiungi a Google Calendar">📅</button>
                         <button type="button" class="btn-icon-only" style="width:32px;height:32px;" data-ics-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" title="Scarica sveglia/calendario (.ics)">⏰</button>
                         <button type="button" class="btn-icon-only" style="width:32px;height:32px;" data-speak-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" data-speak-id="event-${escapeHTML(mId)}-${escapeHTML(ev.date)}" title="Ascolta appuntamento" aria-label="Ascolta appuntamento">🔊</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-attach-note="${escapeHTML(mId)}" title="Associa una nota">+ Nota</button>

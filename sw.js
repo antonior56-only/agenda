@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdp-shell-v13';
+const CACHE_NAME = 'mdp-shell-v14';
 
 const APP_SHELL_FILES = [
   './',
@@ -37,7 +37,8 @@ const APP_SHELL_FILES = [
   './js/views/notesView.js',
   './js/views/tripsView.js',
   './js/views/archiveView.js',
-  './js/views/settingsView.js'
+  './js/views/settingsView.js',
+  './js/views/guideView.js'
 ];
 
 self.addEventListener('install', (event) => {

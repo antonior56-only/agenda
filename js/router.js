@@ -3,6 +3,7 @@ import { renderAgendaView } from './views/agendaView.js';
 import { renderArchiveView } from './views/archiveView.js';
 import { renderDashboardView } from './views/dashboardView.js';
 import { renderFinanceView } from './views/financeView.js';
+import { renderGuideView } from './views/guideView.js';
 import { renderHabitsView } from './views/habitsView.js';
 import { renderNotesView } from './views/notesView.js';
 import { renderProjectsView } from './views/projectsView.js';
@@ -20,7 +21,8 @@ const ROUTES = {
   notes: { title: 'Diario e Note', render: renderNotesView },
   trips: { title: 'Viaggi', render: renderTripsView },
   archive: { title: 'Archivio Documenti', render: renderArchiveView },
-  settings: { title: 'Backup e Opzioni', render: renderSettingsView }
+  settings: { title: 'Backup e Opzioni', render: renderSettingsView },
+  guide: { title: 'Manuale e Guida', render: renderGuideView }
 };
 
 let currentCleanup = null;

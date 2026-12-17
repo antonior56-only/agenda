@@ -1,5 +1,9 @@
 import { centsToInputEuros } from '../core/csv.js';
-import { downloadEventICS, REMINDER_OPTIONS } from '../core/notifications.js';
+import {
+  downloadEventICS,
+  openEventInGoogleCalendar,
+  REMINDER_OPTIONS
+} from '../core/notifications.js';
 import { RECURRENCE_LABELS } from '../core/recurrence.js';
 import {
   bindVoiceFieldControls,
@@ -147,7 +151,8 @@ export function openMobileSectionsModal() {
     { hash: '#/notes', icon: '📖', label: 'Diario e Note' },
     { hash: '#/trips', icon: '✈️', label: 'Viaggi' },
     { hash: '#/archive', icon: '🗂️', label: 'Archivio Documenti' },
-    { hash: '#/settings', icon: '⚙️', label: 'Backup e Opzioni' }
+    { hash: '#/settings', icon: '⚙️', label: 'Backup e Opzioni' },
+    { hash: '#/guide', icon: '📘', label: 'Manuale e Guida' }
   ];
 
   openModal({
@@ -384,11 +389,14 @@ export async function openEventModal(initial = {}) {
             <input id="ev-completed" type="checkbox" ${ev.isCompleted ? 'checked' : ''}>
             <span>Segna appuntamento come completato</span>
           </label>
-          ${
-            isEdit
-              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-ev-ics" title="Esporta promemoria per calendario/sveglia di sistema">⏰ Sveglia di sistema (.ics)</button>`
-              : ''
-          }
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-gcal" title="Apri questo evento in Google Calendar (mobile e PC)">📅 Google Calendar</button>
+            ${
+              isEdit
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-ev-ics" title="Esporta promemoria per calendario/sveglia di sistema">⏰ Sveglia (.ics)</button>`
+                : ''
+            }
+          </div>
         </div>
 
         ${
@@ -447,6 +455,25 @@ export async function openEventModal(initial = {}) {
         } catch (err) {
           showToast(err.message || 'Errore durante il salvataggio.', 'error');
         }
+      });
+
+      dialog.querySelector('#btn-ev-gcal')?.addEventListener('click', () => {
+        const title = dialog.querySelector('#ev-title').value.trim();
+        if (!title) {
+          showToast('Inserisci prima almeno il titolo dell’appuntamento.', 'warning');
+          dialog.querySelector('#ev-title')?.focus();
+          return;
+        }
+        openEventInGoogleCalendar({
+          title,
+          date: dialog.querySelector('#ev-date').value || initial.occurrenceDate || ev.date,
+          startTime: dialog.querySelector('#ev-time').value || ev.startTime,
+          durationMin: Number(dialog.querySelector('#ev-duration').value || ev.durationMin),
+          location: dialog.querySelector('#ev-location').value,
+          description: dialog.querySelector('#ev-desc').value,
+          recurrence: dialog.querySelector('#ev-recurrence').value,
+          recurrenceUntil: dialog.querySelector('#ev-until').value
+        });
       });
 
       dialog.querySelector('#btn-ev-ics')?.addEventListener('click', () => {

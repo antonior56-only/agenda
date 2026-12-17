@@ -747,3 +747,44 @@
   gap: 10px;
   box-shadow: var(--shadow-sm);
 }
+
+/* === MANUALE E GUIDA === */
+.guide-list {
+  margin: 10px 0 0 20px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.guide-list ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.guide-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.guide-mini-card {
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.guide-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-primary);
+}

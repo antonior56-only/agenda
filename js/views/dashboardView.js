@@ -2,6 +2,7 @@ import { downloadBackupJSON } from '../core/backup.js';
 import { formatCurrencyIT } from '../core/csv.js';
 import {
   getNotificationSupportInfo,
+  openEventInGoogleCalendar,
   requestNotificationPermission
 } from '../core/notifications.js';
 import {
@@ -427,6 +428,15 @@ export async function renderDashboardView(container) {
     });
   });
 
+  container.querySelectorAll('[data-gcal-event]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ev = await plannerService.getEventById(btn.dataset.gcalEvent);
+      if (!ev) return;
+      openEventInGoogleCalendar({ ...ev, date: btn.dataset.occDate || ev.date });
+    });
+  });
+
   container.querySelectorAll('[data-speak-event]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -551,7 +561,10 @@ function renderEventRow(ev, categoriesMap, showDate = false) {
           ${ev.location ? `<span>📍 ${escapeHTML(ev.location)}</span>` : ''}
         </div>
       </div>
-      <button type="button" class="btn-icon-only" style="width:32px;height:32px;flex-shrink:0;" data-speak-event="${escapeHTML(mId)}" data-speak-id="event-${escapeHTML(mId)}" title="Ascolta appuntamento" aria-label="Ascolta appuntamento">🔊</button>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button type="button" class="btn-icon-only" style="width:32px;height:32px;" data-gcal-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" title="Aggiungi a Google Calendar" aria-label="Aggiungi a Google Calendar">📅</button>
+        <button type="button" class="btn-icon-only" style="width:32px;height:32px;" data-speak-event="${escapeHTML(mId)}" data-speak-id="event-${escapeHTML(mId)}" title="Ascolta appuntamento" aria-label="Ascolta appuntamento">🔊</button>
+      </div>
     </div>
   `;
 }
