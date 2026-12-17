@@ -338,7 +338,7 @@ export async function softDeleteRecord(storeName, id) {
  * Ripristino atomico: se un qualunque record fallisce, l'intera transazione fa rollback
  * lasciando intatti i dati precedenti.
  */
-export async function atomicRestoreDatabase(data, mode = 'replace') {
+export async function atomicRestoreDatabase(data, mode = 'replace', options = {}) {
   const db = await openDatabase(activeDBName);
   const tx = db.transaction(ALL_STORES, 'readwrite');
 
@@ -371,7 +371,9 @@ export async function atomicRestoreDatabase(data, mode = 'replace') {
   tx.objectStore('meta').put({ key: 'seeded_v1', value: true, updatedAt: timestamp });
   tx.objectStore('meta').put({ key: 'seeded_habits_v2', value: true, updatedAt: timestamp });
   tx.objectStore('meta').put({ key: 'schemaVersion', value: DB_SCHEMA_VERSION, updatedAt: timestamp });
-  tx.objectStore('meta').put({ key: 'lastRestoreAt', value: timestamp, updatedAt: timestamp });
+  if (options.updateRestoreMeta !== false) {
+    tx.objectStore('meta').put({ key: 'lastRestoreAt', value: timestamp, updatedAt: timestamp });
+  }
 
   await transactionDone(tx);
 }

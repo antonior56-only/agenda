@@ -21,6 +21,7 @@ export const TARGET_GITHUB_ORIGIN = 'https://antonior56-only.github.io';
 const LS_CLIENT_ID_KEY = 'mdp_gdrive_client_id';
 const LS_AUTOSYNC_KEY = 'mdp_gdrive_autosync';
 const LS_EVER_CONNECTED_KEY = 'mdp_gdrive_ever_connected';
+const LS_TOKEN_CACHE_KEY = 'mdp_gdrive_token_cache';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 const IGNORED_AUTOSYNC_SOURCES = new Set(['drive-sync', 'backup', 'restore']);
 
@@ -29,6 +30,55 @@ let tokenExpiresAtMs = 0;
 let isSyncingNow = false;
 let needsReconnectFlag = false;
 let gisLoadPromise = null;
+
+function hydratePersistedToken() {
+  if (cachedAccessToken && Date.now() < tokenExpiresAtMs - 30000) {
+    return;
+  }
+  try {
+    const raw = localStorage.getItem(LS_TOKEN_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.expiresAtMs === 'number' &&
+      Date.now() < parsed.expiresAtMs - 30000
+    ) {
+      cachedAccessToken = parsed.token;
+      tokenExpiresAtMs = parsed.expiresAtMs;
+    } else {
+      localStorage.removeItem(LS_TOKEN_CACHE_KEY);
+      cachedAccessToken = null;
+      tokenExpiresAtMs = 0;
+    }
+  } catch (_) {
+    cachedAccessToken = null;
+    tokenExpiresAtMs = 0;
+  }
+}
+
+function persistAccessToken(token, expiresAtMs) {
+  cachedAccessToken = token;
+  tokenExpiresAtMs = expiresAtMs;
+  try {
+    localStorage.setItem(
+      LS_TOKEN_CACHE_KEY,
+      JSON.stringify({ token, expiresAtMs })
+    );
+  } catch (_) {}
+}
+
+function clearPersistedAccessToken() {
+  cachedAccessToken = null;
+  tokenExpiresAtMs = 0;
+  try {
+    localStorage.removeItem(LS_TOKEN_CACHE_KEY);
+  } catch (_) {}
+}
+
+hydratePersistedToken();
 
 export function isAutoSyncEnabled() {
   try {
@@ -81,13 +131,13 @@ export function saveClientId(rawId) {
     if (cleaned) localStorage.setItem(LS_CLIENT_ID_KEY, cleaned);
     else localStorage.removeItem(LS_CLIENT_ID_KEY);
   } catch (_) {}
-  cachedAccessToken = null;
-  tokenExpiresAtMs = 0;
+  clearPersistedAccessToken();
   store.emit('drive:status', { configured: Boolean(getConfiguredClientId()) });
   return cleaned;
 }
 
 export function hasValidAccessToken() {
+  hydratePersistedToken();
   return Boolean(cachedAccessToken && Date.now() < tokenExpiresAtMs - 30000);
 }
 
@@ -158,8 +208,8 @@ export async function requestDriveAccessToken({ promptConsent = false } = {}) {
             );
             return;
           }
-          cachedAccessToken = resp.access_token;
-          tokenExpiresAtMs = Date.now() + Number(resp.expires_in || 3500) * 1000;
+          const expiresAt = Date.now() + Number(resp.expires_in || 3500) * 1000;
+          persistAccessToken(resp.access_token, expiresAt);
           needsReconnectFlag = false;
           markEverConnected(true);
           store.emit('drive:status', { connected: true, needsReconnect: false });
@@ -178,68 +228,26 @@ export async function requestDriveAccessToken({ promptConsent = false } = {}) {
 }
 
 export function disconnectDrive() {
+  hydratePersistedToken();
   if (cachedAccessToken && window.google?.accounts?.oauth2?.revoke) {
     try {
       window.google.accounts.oauth2.revoke(cachedAccessToken, () => {});
     } catch (_) {}
   }
-  cachedAccessToken = null;
-  tokenExpiresAtMs = 0;
+  clearPersistedAccessToken();
   needsReconnectFlag = false;
   markEverConnected(false);
   store.emit('drive:status', { connected: false, needsReconnect: false });
 }
 
+/**
+ * Restituisce un token già valido dalla cache persistente senza aprire popup bloccati dai browser.
+ */
 export async function trySilentAccessToken() {
-  const clientId = getConfiguredClientId();
-  if (!clientId || !navigator.onLine || !hasEverConnectedDrive()) {
+  if (!getConfiguredClientId() || !navigator.onLine || !hasEverConnectedDrive()) {
     return null;
   }
-  if (hasValidAccessToken()) {
-    return cachedAccessToken;
-  }
-
-  try {
-    await loadGoogleIdentityScript();
-  } catch (_) {
-    return null;
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (token) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(token);
-    };
-
-    const timer = setTimeout(() => finish(null), 10000);
-
-    try {
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: DRIVE_SCOPE,
-        callback: (resp) => {
-          if (resp?.error || !resp?.access_token) {
-            finish(null);
-            return;
-          }
-          cachedAccessToken = resp.access_token;
-          tokenExpiresAtMs = Date.now() + Number(resp.expires_in || 3500) * 1000;
-          needsReconnectFlag = false;
-          markEverConnected(true);
-          store.emit('drive:status', { connected: true, needsReconnect: false });
-          finish(cachedAccessToken);
-        },
-        error_callback: () => finish(null)
-      });
-
-      tokenClient.requestAccessToken({ prompt: 'none' });
-    } catch (_) {
-      finish(null);
-    }
-  });
+  return hasValidAccessToken() ? cachedAccessToken : null;
 }
 
 /* ==================== TRASPORTO GOOGLE DRIVE API v3 ==================== */
@@ -247,26 +255,39 @@ export async function trySilentAccessToken() {
 export function createGoogleDriveTransport(accessToken) {
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
+  const assertNotUnauthorized = (res) => {
+    if (res.status === 401) {
+      clearPersistedAccessToken();
+      needsReconnectFlag = true;
+      store.emit('drive:status', { connected: false, needsReconnect: true });
+      const err = new Error('Sessione Google scaduta. Riprova a cliccare Sincronizza.');
+      err.code = 'DRIVE_UNAUTHORIZED';
+      throw err;
+    }
+  };
+
   return {
-    async findSyncFile() {
+    async findSyncFiles() {
       const q = encodeURIComponent(`name='${SYNC_FILE_NAME}' and trashed=false`);
-      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=5`;
-      const res = await fetch(url, { headers: authHeaders });
-      if (res.status === 401) {
-        cachedAccessToken = null;
-        tokenExpiresAtMs = 0;
-        throw new Error('Sessione Google scaduta. Riprova a cliccare Sincronizza.');
-      }
+      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&pageSize=10`;
+      const res = await fetch(url, { headers: authHeaders, cache: 'no-store' });
+      assertNotUnauthorized(res);
       if (!res.ok) {
         throw new Error(`Errore ricerca su Google Drive (HTTP ${res.status}).`);
       }
       const data = await res.json();
-      return Array.isArray(data.files) && data.files.length > 0 ? data.files[0] : null;
+      return Array.isArray(data.files) ? data.files : [];
+    },
+
+    async findSyncFile() {
+      const files = await this.findSyncFiles();
+      return files.length > 0 ? files[0] : null;
     },
 
     async downloadFile(fileId) {
       const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
-      const res = await fetch(url, { headers: authHeaders });
+      const res = await fetch(url, { headers: authHeaders, cache: 'no-store' });
+      assertNotUnauthorized(res);
       if (!res.ok) {
         throw new Error(`Errore scaricamento dati da Google Drive (HTTP ${res.status}).`);
       }
@@ -294,6 +315,7 @@ export function createGoogleDriveTransport(accessToken) {
 
       const res = await fetch(endpoint, {
         method: existingFileId ? 'PATCH' : 'POST',
+        cache: 'no-store',
         headers: {
           ...authHeaders,
           'Content-Type': `multipart/related; boundary=${boundary}`
@@ -301,10 +323,26 @@ export function createGoogleDriveTransport(accessToken) {
         body: multipartBody
       });
 
+      assertNotUnauthorized(res);
       if (!res.ok) {
         throw new Error(`Errore salvataggio su Google Drive (HTTP ${res.status}).`);
       }
       return res.json();
+    },
+
+    async trashFile(fileId) {
+      const endpoint = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`;
+      const res = await fetch(endpoint, {
+        method: 'PATCH',
+        cache: 'no-store',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json; charset=UTF-8'
+        },
+        body: JSON.stringify({ trashed: true })
+      });
+      assertNotUnauthorized(res);
+      return res.ok;
     }
   };
 }
@@ -313,6 +351,7 @@ export function createGoogleDriveTransport(accessToken) {
 
 /**
  * Esegue il ciclo completo: Download da Drive -> Validazione -> Merge atomico Last-Write-Wins -> Upload su Drive.
+ * Se rileva file duplicati con lo stesso nome su Drive, li unisce tutti nel file principale e cestina i duplicati.
  * Accetta un `transport` personalizzato per consentire test automatici deterministici senza rete.
  */
 export async function syncWithDriveTransport(transport) {
@@ -324,31 +363,66 @@ export async function syncWithDriveTransport(transport) {
   store.emit('drive:status', { syncing: true });
 
   try {
-    const remoteMeta = await transport.findSyncFile();
+    let remoteFiles = [];
+    if (typeof transport.findSyncFiles === 'function') {
+      remoteFiles = (await transport.findSyncFiles()) || [];
+    } else if (typeof transport.findSyncFile === 'function') {
+      const single = await transport.findSyncFile();
+      if (single?.id) remoteFiles = [single];
+    }
+
+    const primaryMeta = remoteFiles.length > 0 ? remoteFiles[0] : null;
+    const duplicateFiles = remoteFiles.length > 1 ? remoteFiles.slice(1) : [];
     let mergedFromRemote = false;
 
-    if (remoteMeta?.id) {
-      const remoteText = await transport.downloadFile(remoteMeta.id);
+    // Unisce dal più vecchio al più recente (comunque protetto da LWW su updatedAt)
+    const filesToMerge = [...remoteFiles].reverse();
+    for (const fileMeta of filesToMerge) {
+      if (!fileMeta?.id) continue;
+      const remoteText = await transport.downloadFile(fileMeta.id);
       const check = validateBackupObject(remoteText);
       if (!check.valid) {
-        throw new Error(
-          `Il file di sincronizzazione su Google Drive non è valido: ${check.errors.join(' ')}`
-        );
+        if (fileMeta.id === primaryMeta?.id) {
+          throw new Error(
+            `Il file di sincronizzazione su Google Drive non è valido: ${check.errors.join(' ')}`
+          );
+        }
+        continue;
       }
-      await restoreBackupObject(check.parsed, 'merge');
+      await restoreBackupObject(check.parsed, 'merge', {
+        silent: true,
+        updateMeta: false
+      });
       mergedFromRemote = true;
     }
 
-    const unifiedBackup = await buildBackupObject();
+    const unifiedBackup = await buildBackupObject({
+      silent: true,
+      updateMeta: false
+    });
     const uploaded = await transport.uploadFile(
-      remoteMeta?.id || null,
+      primaryMeta?.id || null,
       JSON.stringify(unifiedBackup)
     );
+
+    let trashedDuplicates = 0;
+    if (duplicateFiles.length > 0 && typeof transport.trashFile === 'function') {
+      for (const dup of duplicateFiles) {
+        try {
+          if (dup?.id) {
+            await transport.trashFile(dup.id);
+            trashedDuplicates += 1;
+          }
+        } catch (_) {
+          // Non bloccare il sync se la pulizia di un duplicato fallisce
+        }
+      }
+    }
 
     const syncedAt = nowISO();
     await setMeta('lastDriveSyncAt', syncedAt);
     needsReconnectFlag = false;
-    store.emit('data:changed', { source: 'drive-sync' });
+    store.emit('data:changed', { source: 'drive-sync', mergedFromRemote });
     store.emit('drive:status', {
       syncing: false,
       connected: true,
@@ -357,8 +431,9 @@ export async function syncWithDriveTransport(transport) {
     });
 
     return {
-      fileId: uploaded?.id || remoteMeta?.id || null,
+      fileId: uploaded?.id || primaryMeta?.id || null,
       mergedFromRemote,
+      trashedDuplicates,
       syncedAt
     };
   } finally {
@@ -368,9 +443,20 @@ export async function syncWithDriveTransport(transport) {
 }
 
 export async function syncWithGoogleDrive({ promptConsent = false } = {}) {
+  const usedCached = !promptConsent && hasValidAccessToken();
   const token = await requestDriveAccessToken({ promptConsent });
-  const transport = createGoogleDriveTransport(token);
-  return syncWithDriveTransport(transport);
+  try {
+    const transport = createGoogleDriveTransport(token);
+    return await syncWithDriveTransport(transport);
+  } catch (err) {
+    // Se il token salvato in cache è stato revocato prima della scadenza, richiedine uno nuovo subito
+    if (usedCached && err?.code === 'DRIVE_UNAUTHORIZED') {
+      const freshToken = await requestDriveAccessToken({ promptConsent: false });
+      const transport = createGoogleDriveTransport(freshToken);
+      return await syncWithDriveTransport(transport);
+    }
+    throw err;
+  }
 }
 
 /**

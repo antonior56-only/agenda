@@ -13,9 +13,11 @@ import { store } from './store.js';
  * Modulo di Esportazione, Validazione e Ripristino Backup JSON.
  */
 
-export async function buildBackupObject() {
+export async function buildBackupObject(options = {}) {
   const exportedAt = nowISO();
-  await setMeta('lastBackupAt', exportedAt);
+  if (options.updateMeta !== false) {
+    await setMeta('lastBackupAt', exportedAt);
+  }
 
   const payload = {
     appName: 'My Digital Planner',
@@ -29,7 +31,9 @@ export async function buildBackupObject() {
     payload.data[storeName] = await getAllRecords(storeName, { includeDeleted: true });
   }
 
-  store.emit('data:changed', { source: 'backup' });
+  if (!options.silent) {
+    store.emit('data:changed', { source: 'backup' });
+  }
   return payload;
 }
 
@@ -109,13 +113,17 @@ export function validateBackupObject(rawInput) {
   return { valid: true, errors: [], summary, parsed };
 }
 
-export async function restoreBackupObject(rawInput, mode = 'replace') {
+export async function restoreBackupObject(rawInput, mode = 'replace', options = {}) {
   const check = validateBackupObject(rawInput);
   if (!check.valid) {
     throw new Error(check.errors.join(' '));
   }
 
-  await atomicRestoreDatabase(check.parsed.data, mode === 'merge' ? 'merge' : 'replace');
-  store.emit('data:changed', { source: 'restore', mode });
+  await atomicRestoreDatabase(check.parsed.data, mode === 'merge' ? 'merge' : 'replace', {
+    updateRestoreMeta: options.updateMeta !== false
+  });
+  if (!options.silent) {
+    store.emit('data:changed', { source: 'restore', mode });
+  }
   return check.summary;
 }

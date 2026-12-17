@@ -77,7 +77,20 @@ export function initRouter() {
     navigateAndRender();
   });
 
-  store.on('data:changed', () => {
+  store.on('data:changed', (payload) => {
+    if (payload?.source === 'drive-sync') {
+      const el = document.activeElement;
+      const isTyping =
+        Boolean(el) &&
+        (el.tagName === 'TEXTAREA' ||
+          el.isContentEditable ||
+          (el.tagName === 'INPUT' &&
+            !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(el.type)));
+      if (isTyping) {
+        el.addEventListener('blur', () => navigateAndRender(), { once: true });
+        return;
+      }
+    }
     navigateAndRender();
   });
 
