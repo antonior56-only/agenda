@@ -1,0 +1,297 @@
+import { formatCurrencyIT, transactionsToCSV } from '../core/csv.js';
+import { RECURRENCE_LABELS } from '../core/recurrence.js';
+import { buildFinanceSummarySpeechText, speakText } from '../core/speech.js';
+import { store } from '../core/store.js';
+import { addMonths, escapeHTML, formatDateIT, todayLocalISO } from '../core/utils.js';
+import { openTransactionModal } from '../components/modal.js';
+import { showToast } from '../components/toast.js';
+import { plannerService } from '../services/plannerService.js';
+
+export async function renderFinanceView(container) {
+  const ui = store.getState();
+  const currentMonthFirst = `${todayLocalISO().slice(0, 7)}-01`;
+  const activeMonthFirst = ui.financeMonthYMD || currentMonthFirst;
+
+  const [categories, categoriesMap, trips, analytics] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getCategoriesMap(),
+    plannerService.getTrips({ filter: 'all' }),
+    plannerService.getFinanceAnalytics(activeMonthFirst, {
+      type: ui.financeType,
+      categoryId: ui.financeCategory
+    })
+  ]);
+
+  const tripsMap = new Map(trips.map((t) => [t.id, t]));
+  const deltaText =
+    analytics.expenseDeltaPct === null
+      ? 'Nessun dato mese prec.'
+      : analytics.expenseDeltaPct > 0
+      ? `+${analytics.expenseDeltaPct}% vs mese prec.`
+      : analytics.expenseDeltaPct < 0
+      ? `${analytics.expenseDeltaPct}% vs mese prec.`
+      : 'Invariate vs mese prec.';
+
+  container.innerHTML = `
+    <section class="page-header">
+      <div>
+        <h1 class="page-title">Finanze Personali</h1>
+        <p class="page-subtitle">Registro locale di entrate, uscite, spese ricorrenti, bilanci e confronto mensile</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="fin-speak" data-speak-id="fin-summary">🔊 Ascolta bilancio</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fin-export-csv">Esporta CSV</button>
+        <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+          <span>Importa CSV</span>
+          <input type="file" id="fin-import-csv" accept=".csv,text/csv" style="display:none;">
+        </label>
+        <button type="button" class="btn btn-primary" id="fin-new-tx">+ Movimento</button>
+      </div>
+    </section>
+
+    <section class="toolbar-bar card" style="padding:12px 16px;">
+      <div class="date-nav-group">
+        <button type="button" class="btn-icon-only" id="fin-prev" aria-label="Mese precedente">‹</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fin-current">Mese attuale</button>
+        <button type="button" class="btn-icon-only" id="fin-next" aria-label="Mese successivo">›</button>
+        <span class="current-period-label">${escapeHTML(analytics.monthLabel)}</span>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <select id="fin-type-filter" class="select" style="width:auto;min-height:36px;padding:4px 10px;">
+          <option value="all" ${ui.financeType === 'all' ? 'selected' : ''}>Entrate e Uscite</option>
+          <option value="expense" ${ui.financeType === 'expense' ? 'selected' : ''}>Solo Uscite</option>
+          <option value="income" ${ui.financeType === 'income' ? 'selected' : ''}>Solo Entrate</option>
+        </select>
+        <select id="fin-cat-filter" class="select" style="width:auto;min-height:36px;padding:4px 10px;">
+          <option value="all">Tutte le categorie</option>
+          ${categories
+            .map(
+              (c) =>
+                `<option value="${escapeHTML(c.id)}" ${c.id === ui.financeCategory ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+            )
+            .join('')}
+        </select>
+      </div>
+    </section>
+
+    <section class="finance-kpi-grid" aria-label="Bilancio sintetico">
+      <div class="stat-card">
+        <span class="stat-label">Entrate del mese</span>
+        <span class="stat-value" style="color:var(--accent-secondary);font-size:1.35rem;">${escapeHTML(formatCurrencyIT(analytics.monthIncomeCents))}</span>
+        <span style="font-size:0.76rem;color:var(--text-muted);">Mese prec.: ${escapeHTML(formatCurrencyIT(analytics.prevMonthIncomeCents))}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Uscite del mese</span>
+        <span class="stat-value" style="color:var(--accent-primary);font-size:1.35rem;">${escapeHTML(formatCurrencyIT(analytics.monthExpenseCents))}</span>
+        <span style="font-size:0.76rem;color:var(--text-muted);">${escapeHTML(deltaText)}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Bilancio netto mensile</span>
+        <span class="stat-value" style="color:${analytics.monthNetCents >= 0 ? 'var(--accent-secondary)' : 'var(--danger)'};font-size:1.35rem;">
+          ${escapeHTML(formatCurrencyIT(analytics.monthNetCents))}
+        </span>
+        <span style="font-size:0.76rem;color:var(--text-muted);">Mese prec.: ${escapeHTML(formatCurrencyIT(analytics.prevMonthNetCents))}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Bilancio annuale ${analytics.year}</span>
+        <span class="stat-value" style="color:${analytics.yearNetCents >= 0 ? 'var(--accent-secondary)' : 'var(--danger)'};font-size:1.35rem;">
+          ${escapeHTML(formatCurrencyIT(analytics.yearNetCents))}
+        </span>
+        <span style="font-size:0.76rem;color:var(--text-muted);">+${escapeHTML(formatCurrencyIT(analytics.yearIncomeCents))} / −${escapeHTML(formatCurrencyIT(analytics.yearExpenseCents))}</span>
+      </div>
+    </section>
+
+    <section class="finance-charts-grid">
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Spese per Categoria (${escapeHTML(analytics.monthLabel)})</h2>
+        </div>
+        ${
+          analytics.byCategory.length === 0
+            ? `<div class="empty-state">Nessuna spesa registrata in questo mese.</div>`
+            : analytics.byCategory
+                .map(
+                  (item) => `
+                <div class="cat-expense-row">
+                  <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:600;">
+                    <span><span class="cat-dot" style="background:${escapeHTML(item.color)};"></span> ${escapeHTML(item.name)}</span>
+                    <span>${escapeHTML(formatCurrencyIT(item.amountCents))} (${item.pct}%)</span>
+                  </div>
+                  <div class="project-progress-bar">
+                    <div class="project-progress-fill" style="width:${item.pct}%;background:${escapeHTML(item.color)};"></div>
+                  </div>
+                </div>
+              `
+                )
+                .join('')
+        }
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Confronto Mesi ${analytics.year} (Entrate vs Uscite)</h2>
+          <div style="font-size:0.78rem;display:flex;gap:12px;">
+            <span><span class="cat-dot" style="background:var(--accent-secondary);"></span> Entrate</span>
+            <span><span class="cat-dot" style="background:var(--accent-primary);"></span> Uscite</span>
+          </div>
+        </div>
+        <div class="svg-chart-wrap">
+          ${renderAnnualComparisonSVG(analytics.monthlySeries)}
+        </div>
+      </article>
+    </section>
+
+    <article class="card">
+      <div class="card-header">
+        <h2 class="card-title">Movimenti di ${escapeHTML(analytics.monthLabel)} (${analytics.monthTransactions.length})</h2>
+      </div>
+      ${
+        analytics.monthTransactions.length === 0
+          ? `<div class="empty-state">Nessun movimento registrato con i filtri selezionati.</div>`
+          : `<div class="item-list">
+              ${analytics.monthTransactions
+                .map((tx) => {
+                  const cat = categoriesMap.get(tx.categoryId);
+                  const trip = tx.tripId ? tripsMap.get(tx.tripId) : null;
+                  const isInc = tx.type === 'income';
+                  return `
+                    <div class="list-item" data-open-tx="${escapeHTML(tx.masterId || tx.id)}" style="cursor:pointer;align-items:center;">
+                      <div class="item-body">
+                        <div class="item-title-row">
+                          <span class="item-title">${escapeHTML(tx.description || (isInc ? 'Entrata' : 'Spesa'))}</span>
+                          ${
+                            cat
+                              ? `<span class="badge"><span class="cat-dot" style="background:${escapeHTML(cat.color)};"></span>${escapeHTML(cat.name)}</span>`
+                              : ''
+                          }
+                          ${
+                            tx.isRecurring
+                              ? `<span class="badge">🔁 ${escapeHTML(RECURRENCE_LABELS[tx.recurrence] || 'Ricorrente')}</span>`
+                              : ''
+                          }
+                          ${trip ? `<span class="badge">✈️ ${escapeHTML(trip.title)}</span>` : ''}
+                        </div>
+                        <div class="item-meta">
+                          <span>📅 ${escapeHTML(formatDateIT(tx.date))}</span>
+                        </div>
+                      </div>
+                      <div class="${isInc ? 'amount-income' : 'amount-expense'}" style="font-size:1.05rem;white-space:nowrap;">
+                        ${isInc ? '+' : '−'} ${escapeHTML(formatCurrencyIT(tx.amountCents))}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    </article>
+  `;
+
+  container.querySelector('#fin-prev')?.addEventListener('click', () => {
+    store.setState({ financeMonthYMD: addMonths(activeMonthFirst, -1) });
+  });
+  container.querySelector('#fin-next')?.addEventListener('click', () => {
+    store.setState({ financeMonthYMD: addMonths(activeMonthFirst, 1) });
+  });
+  container.querySelector('#fin-current')?.addEventListener('click', () => {
+    store.setState({ financeMonthYMD: currentMonthFirst });
+  });
+
+  container.querySelector('#fin-type-filter')?.addEventListener('change', (e) => {
+    store.setState({ financeType: e.target.value });
+  });
+  container.querySelector('#fin-cat-filter')?.addEventListener('change', (e) => {
+    store.setState({ financeCategory: e.target.value });
+  });
+
+  container.querySelector('#fin-new-tx')?.addEventListener('click', () => {
+    openTransactionModal({ date: todayLocalISO() });
+  });
+
+  container.querySelector('#fin-speak')?.addEventListener('click', () => {
+    speakText(buildFinanceSummarySpeechText(analytics), {
+      id: 'fin-summary',
+      label: `Bilancio ${analytics.monthLabel}`
+    });
+  });
+
+  container.querySelector('#fin-export-csv')?.addEventListener('click', () => {
+    const csvContent = transactionsToCSV(
+      analytics.monthTransactions,
+      categoriesMap,
+      tripsMap
+    );
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `finanze-${activeMonthFirst.slice(0, 7)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('File CSV del mese esportato.');
+  });
+
+  const csvInput = container.querySelector('#fin-import-csv');
+  csvInput?.addEventListener('change', async () => {
+    const file = csvInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await plannerService.importTransactionsFromCSV(text);
+      showToast(`Importati ${res.importedCount} movimenti dal CSV.`);
+    } catch (err) {
+      showToast(err.message || 'Errore importazione CSV.', 'error');
+    }
+    csvInput.value = '';
+  });
+
+  container.querySelectorAll('[data-open-tx]').forEach((row) => {
+    row.addEventListener('click', async () => {
+      const tx = await plannerService.getTransactionById(row.dataset.openTx);
+      if (tx) openTransactionModal(tx);
+    });
+  });
+}
+
+function renderAnnualComparisonSVG(monthlySeries) {
+  const width = 560;
+  const height = 185;
+  const padTop = 16;
+  const padBottom = 28;
+  const chartH = height - padTop - padBottom;
+  const maxCents = Math.max(
+    1000,
+    ...monthlySeries.flatMap((m) => [m.incomeCents, m.expenseCents])
+  );
+
+  const colW = width / 12;
+  const barW = 12;
+
+  const groups = monthlySeries
+    .map((m, idx) => {
+      const incH = Math.max(2, Math.round((m.incomeCents / maxCents) * chartH));
+      const expH = Math.max(2, Math.round((m.expenseCents / maxCents) * chartH));
+      const centerX = Math.round(idx * colW + colW / 2);
+
+      return `
+        <g>
+          <title>${escapeHTML(m.shortLabel)}: Entrate ${escapeHTML(formatCurrencyIT(m.incomeCents))} · Uscite ${escapeHTML(formatCurrencyIT(m.expenseCents))}</title>
+          <rect x="${centerX - barW - 1}" y="${padTop + (chartH - incH)}" width="${barW}" height="${incH}" rx="3" fill="var(--accent-secondary)" />
+          <rect x="${centerX + 1}" y="${padTop + (chartH - expH)}" width="${barW}" height="${expH}" rx="3" fill="var(--accent-primary)" />
+          <text x="${centerX}" y="${height - 8}" text-anchor="middle" font-size="10" fill="var(--text-muted)" style="text-transform:capitalize;">${escapeHTML(m.shortLabel)}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  return `
+    <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Grafico confronto mensile entrate e uscite">
+      <line x1="0" y1="${padTop + chartH}" x2="${width}" y2="${padTop + chartH}" stroke="var(--border-strong)" stroke-width="1" />
+      <line x1="0" y1="${padTop + chartH / 2}" x2="${width}" y2="${padTop + chartH / 2}" stroke="var(--border-subtle)" stroke-dasharray="4 4" stroke-width="1" />
+      ${groups}
+    </svg>
+  `;
+}

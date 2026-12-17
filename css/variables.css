@@ -1,0 +1,87 @@
+/* Palette Calda "Warm Paper & Sage" - Non aggressiva e ad alta leggibilità */
+:root,
+[data-theme="light"] {
+  --bg-app: #F6F3EC;
+  --bg-sidebar: #EFEAE0;
+  --bg-surface: #FCFBF8;
+  --bg-surface-alt: #F3EFE6;
+  --bg-hover: #EAE3D5;
+  --bg-elevated: #FFFFFF;
+
+  --border-subtle: #E6DFD3;
+  --border-strong: #D2C7B6;
+
+  --text-primary: #2C2623;
+  --text-secondary: #685E57;
+  --text-muted: #91857C;
+  --text-on-accent: #FFFDF9;
+
+  --accent-primary: #C26D4F;       /* Terracotta morbido */
+  --accent-primary-hover: #AE5D40;
+  --accent-primary-soft: #F5E5DD;
+
+  --accent-secondary: #6E8B74;     /* Verde salvia */
+  --accent-secondary-soft: #E3ECE4;
+
+  --accent-amber: #C69249;         /* Ocra calda */
+  --accent-amber-soft: #F6ECD9;
+
+  --danger: #B85148;
+  --danger-soft: #F6E2DF;
+
+  --shadow-sm: 0 1px 3px rgba(44, 38, 35, 0.05);
+  --shadow-md: 0 6px 18px rgba(44, 38, 35, 0.08);
+  --shadow-lg: 0 16px 36px rgba(44, 38, 35, 0.14);
+
+  --backdrop: rgba(38, 32, 28, 0.42);
+}
+
+[data-theme="dark"] {
+  --bg-app: #191715;
+  --bg-sidebar: #141210;
+  --bg-surface: #23201D;
+  --bg-surface-alt: #2C2824;
+  --bg-hover: #35302B;
+  --bg-elevated: #2A2622;
+
+  --border-subtle: #342F2A;
+  --border-strong: #49423B;
+
+  --text-primary: #EAE3D9;
+  --text-secondary: #B7ACA0;
+  --text-muted: #867B70;
+  --text-on-accent: #1B1715;
+
+  --accent-primary: #D8876A;
+  --accent-primary-hover: #E3997E;
+  --accent-primary-soft: #3B2821;
+
+  --accent-secondary: #87A88E;
+  --accent-secondary-soft: #233026;
+
+  --accent-amber: #D7A864;
+  --accent-amber-soft: #382E1F;
+
+  --danger: #D9766D;
+  --danger-soft: #3B2220;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 18px 40px rgba(0, 0, 0, 0.5);
+
+  --backdrop: rgba(10, 8, 7, 0.65);
+}
+
+:root {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: Georgia, "Cambria", "Times New Roman", serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  --sidebar-width: 256px;
+  --bottom-nav-height: 68px;
+  --transition-fast: 150ms ease;
+}

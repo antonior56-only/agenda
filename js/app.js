@@ -1,0 +1,170 @@
+import { openDatabase, requestPersistentStorage } from './core/db.js';
+import { startReminderWatcher } from './core/notifications.js';
+import { store } from './core/store.js';
+import { addDays, todayLocalISO } from './core/utils.js';
+import { openGlobalSearchModal } from './components/globalSearch.js';
+import { openMobileSectionsModal, openQuickAddModal } from './components/modal.js';
+import { showToast } from './components/toast.js';
+import { initRouter } from './router.js';
+import { plannerService } from './services/plannerService.js';
+
+let deferredInstallPrompt = null;
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function setupPWAInstallManager() {
+  const sidebarInstallBtn = document.getElementById('btn-pwa-install-sidebar');
+
+  const syncInstallUI = () => {
+    const canPrompt = Boolean(deferredInstallPrompt) && !isStandaloneMode();
+    if (sidebarInstallBtn) {
+      sidebarInstallBtn.style.display = canPrompt ? 'inline-flex' : 'none';
+    }
+  };
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    syncInstallUI();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    syncInstallUI();
+    showToast('My Digital Planner installato con successo sul dispositivo!');
+  });
+
+  const triggerInstall = async () => {
+    if (!deferredInstallPrompt) {
+      showToast(
+        'Usa l’icona "Installa" nella barra degli indirizzi di Chrome/Edge (o "Aggiungi a schermata Home" su Android).',
+        'info'
+      );
+      return false;
+    }
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      deferredInstallPrompt = null;
+      syncInstallUI();
+      return true;
+    }
+    return false;
+  };
+
+  sidebarInstallBtn?.addEventListener('click', triggerInstall);
+
+  window.__MDP_PWA__ = {
+    canInstall: () => Boolean(deferredInstallPrompt) && !isStandaloneMode(),
+    isStandalone: isStandaloneMode,
+    triggerInstall
+  };
+}
+
+function applyTheme(theme) {
+  const normalized = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', normalized);
+  try {
+    localStorage.setItem('mdp_theme', normalized);
+  } catch (_) {}
+
+  const metaTheme = document.getElementById('meta-theme-color');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', normalized === 'dark' ? '#191715' : '#F6F3EC');
+  }
+
+  const iconChar = normalized === 'dark' ? '☀' : '☾';
+  const i1 = document.getElementById('theme-icon');
+  const i2 = document.getElementById('theme-icon-mobile');
+  if (i1) i1.textContent = iconChar;
+  if (i2) i2.textContent = iconChar;
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+
+function updateConnectionIndicator() {
+  const online = navigator.onLine;
+  const dot1 = document.getElementById('connection-dot');
+  const dot2 = document.getElementById('connection-dot-mobile');
+  const label = document.getElementById('connection-label');
+
+  [dot1, dot2].forEach((d) => {
+    if (!d) return;
+    d.classList.toggle('online', online);
+    d.classList.toggle('offline', !online);
+  });
+
+  if (label) {
+    label.textContent = online ? 'Locale attivo' : 'Modalità Offline';
+  }
+}
+
+async function bootstrap() {
+  const savedTheme = (() => {
+    try {
+      return localStorage.getItem('mdp_theme');
+    } catch (_) {
+      return 'light';
+    }
+  })();
+  applyTheme(savedTheme || 'light');
+  setupPWAInstallManager();
+
+  document.addEventListener('mdp:set-theme', (e) => applyTheme(e.detail));
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleTheme);
+  document.getElementById('btn-theme-toggle-mobile')?.addEventListener('click', toggleTheme);
+
+  const openQuick = () => openQuickAddModal(store.getState().selectedDate);
+  document.getElementById('btn-quick-add-desktop')?.addEventListener('click', openQuick);
+  document.getElementById('btn-quick-add-mobile')?.addEventListener('click', openQuick);
+  document.getElementById('btn-mobile-sections')?.addEventListener('click', openMobileSectionsModal);
+
+  // Ricerca globale (pulsanti + scorciatoia Ctrl+K / Cmd+K)
+  document.getElementById('btn-global-search-desktop')?.addEventListener('click', openGlobalSearchModal);
+  document.getElementById('btn-global-search-mobile')?.addEventListener('click', openGlobalSearchModal);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openGlobalSearchModal();
+    }
+  });
+
+  window.addEventListener('online', updateConnectionIndicator);
+  window.addEventListener('offline', updateConnectionIndicator);
+  updateConnectionIndicator();
+
+  try {
+    await openDatabase();
+    requestPersistentStorage();
+    await initRouter();
+    startReminderWatcher(() => {
+      const today = todayLocalISO();
+      return plannerService.getEvents({
+        startDate: today,
+        endDate: addDays(today, 2),
+        includeCompleted: false
+      });
+    });
+  } catch (err) {
+    console.error('[App] Errore fatale avvio DB:', err);
+    const container = document.getElementById('view-container');
+    if (container) {
+      container.innerHTML = `
+        <div class="card empty-state" style="color:var(--danger);">
+          <h2>Impossibile accedere alla memoria locale (IndexedDB)</h2>
+          <p style="margin-top:8px;">Verifica di non aver disabilitato l'archiviazione dati del browser.</p>
+        </div>
+      `;
+    }
+  }
+}
+
+bootstrap();

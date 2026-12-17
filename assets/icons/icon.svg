@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="My Digital Planner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6F1E7"/>
+      <stop offset="100%" stop-color="#E8DEC9"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C87456"/>
+      <stop offset="100%" stop-color="#A8593E"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="104" y="88" width="312" height="348" rx="36" fill="url(#cover)"/>
+  <rect x="136" y="88" width="280" height="348" rx="28" fill="#FCFBF8"/>
+  <rect x="136" y="88" width="26" height="348" fill="#E6DFD3"/>
+  <!-- Anelli rilegatura -->
+  <rect x="88" y="140" width="44" height="18" rx="9" fill="#6E8B74"/>
+  <rect x="88" y="214" width="44" height="18" rx="9" fill="#6E8B74"/>
+  <rect x="88" y="288" width="44" height="18" rx="9" fill="#6E8B74"/>
+  <rect x="88" y="362" width="44" height="18" rx="9" fill="#6E8B74"/>
+  <!-- Segnalibro -->
+  <path d="M336 88h36v104l-18-14-18 14z" fill="#C26D4F"/>
+  <!-- Righe interne -->
+  <rect x="192" y="156" width="136" height="16" rx="8" fill="#2C2623" opacity="0.82"/>
+  <circle cx="202" cy="224" r="10" fill="#6E8B74"/>
+  <rect x="226" y="217" width="144" height="14" rx="7" fill="#70665F" opacity="0.55"/>
+  <circle cx="202" cy="276" r="10" fill="#C9964B"/>
+  <rect x="226" y="269" width="124" height="14" rx="7" fill="#70665F" opacity="0.55"/>
+  <circle cx="202" cy="328" r="10" fill="#C26D4F"/>
+  <rect x="226" y="321" width="152" height="14" rx="7" fill="#70665F" opacity="0.55"/>
+</svg>

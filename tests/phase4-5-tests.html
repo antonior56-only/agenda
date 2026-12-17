@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Collaudo Finale Fasi 4 e 5 · My Digital Planner</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <style>
+    body { padding: 28px; max-width: 920px; margin: 0 auto; }
+    .test-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.92rem;
+    }
+    .test-pass { border-left: 4px solid var(--accent-secondary); }
+    .test-fail { border-left: 4px solid var(--danger); background: var(--danger-soft); }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Suite Collaudo Finale — Fasi 4 e 5 (PWA & End-to-End)</h1>
+      <p class="page-subtitle">Verifica installabilità PWA, ricerca globale, personalizzazione Dashboard, resilienza errori e tutte le 10 viste</p>
+    </div>
+    <a href="../index.html" class="btn btn-secondary">← Torna all'Applicazione</a>
+  </header>
+
+  <section class="card" style="margin-bottom:20px;">
+    <div id="test-summary" style="font-weight:700;font-size:1.1rem;">Esecuzione collaudo finale in corso...</div>
+  </section>
+
+  <section id="test-results"></section>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { r.update(); });
+      });
+    }
+  </script>
+  <script type="module" src="./phase4-5-tests.js"></script>
+</body>
+</html>

@@ -1,0 +1,1633 @@
+import { centsToInputEuros } from '../core/csv.js';
+import { downloadEventICS, REMINDER_OPTIONS } from '../core/notifications.js';
+import { RECURRENCE_LABELS } from '../core/recurrence.js';
+import {
+  bindVoiceFieldControls,
+  renderVoiceFieldControls,
+  stopAllVoiceActivity
+} from '../core/speech.js';
+import { store } from '../core/store.js';
+import {
+  escapeHTML,
+  formatDateIT,
+  formatDateTimeIT,
+  todayLocalISO
+} from '../core/utils.js';
+import {
+  DIARY_MOODS,
+  MAX_ATTACHMENT_BYTES,
+  plannerService
+} from '../services/plannerService.js';
+import { showToast } from './toast.js';
+
+const WARM_HABIT_COLORS = [
+  '#C26D4F',
+  '#6E8B74',
+  '#5F7F88',
+  '#6A8D9B',
+  '#C69249',
+  '#A6786D',
+  '#8C735B'
+];
+
+let activeKeyHandler = null;
+let activeClickHandler = null;
+let activeOnCloseCallback = null;
+
+export function closeModal() {
+  stopAllVoiceActivity();
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  root.classList.remove('open');
+  root.setAttribute('aria-hidden', 'true');
+  root.innerHTML = '';
+
+  if (activeClickHandler) {
+    root.removeEventListener('click', activeClickHandler);
+    activeClickHandler = null;
+  }
+  if (activeKeyHandler) {
+    document.removeEventListener('keydown', activeKeyHandler);
+    activeKeyHandler = null;
+  }
+  if (typeof activeOnCloseCallback === 'function') {
+    const cb = activeOnCloseCallback;
+    activeOnCloseCallback = null;
+    try {
+      cb();
+    } catch (_) {}
+  }
+}
+
+export function openModal({ title, bodyHTML, footerHTML = '', size = 'md', onMount, onClose }) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+
+  closeModal();
+  activeOnCloseCallback = typeof onClose === 'function' ? onClose : null;
+
+  root.innerHTML = `
+    <div class="modal-dialog ${size === 'lg' ? 'modal-lg' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-heading">${escapeHTML(title)}</h2>
+        <button type="button" class="btn-icon-only" data-modal-close aria-label="Chiudi finestra">✕</button>
+      </div>
+      <div class="modal-body">${bodyHTML}</div>
+      ${footerHTML ? `<div class="modal-footer">${footerHTML}</div>` : ''}
+    </div>
+  `;
+
+  root.classList.add('open');
+  root.setAttribute('aria-hidden', 'false');
+
+  activeClickHandler = (e) => {
+    if (e.target === root || e.target.closest('[data-modal-close]')) {
+      closeModal();
+    }
+  };
+  root.addEventListener('click', activeClickHandler);
+
+  activeKeyHandler = (e) => {
+    if (e.key === 'Escape') closeModal();
+  };
+  document.addEventListener('keydown', activeKeyHandler);
+
+  const dialogEl = root.querySelector('.modal-dialog');
+  bindVoiceFieldControls(dialogEl);
+
+  if (typeof onMount === 'function') {
+    onMount(dialogEl);
+  }
+
+  const firstInput = root.querySelector('input, select, textarea, button:not([data-modal-close])');
+  if (firstInput) firstInput.focus();
+}
+
+export function confirmModal({ title, message, confirmLabel = 'Conferma', danger = false }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      activeOnCloseCallback = null;
+      closeModal();
+      resolve(val);
+    };
+
+    openModal({
+      title,
+      bodyHTML: `<p style="line-height:1.6;">${escapeHTML(message)}</p>`,
+      footerHTML: `
+        <button type="button" class="btn btn-secondary" id="confirm-cancel">Annulla</button>
+        <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirm-ok">${escapeHTML(confirmLabel)}</button>
+      `,
+      onClose() {
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      },
+      onMount(dialog) {
+        dialog.querySelector('#confirm-cancel')?.addEventListener('click', () => finish(false));
+        dialog.querySelector('#confirm-ok')?.addEventListener('click', () => finish(true));
+      }
+    });
+  });
+}
+
+/* ==================== MENU SEZIONI MOBILE ==================== */
+export function openMobileSectionsModal() {
+  const sections = [
+    { hash: '#/dashboard', icon: '🏠', label: 'Dashboard' },
+    { hash: '#/agenda', icon: '📅', label: 'Agenda e Calendario' },
+    { hash: '#/todo', icon: '✓', label: 'Attività (To-Do)' },
+    { hash: '#/projects', icon: '🎯', label: 'Obiettivi e Progetti' },
+    { hash: '#/habits', icon: '🌿', label: 'Abitudini e Benessere' },
+    { hash: '#/finance', icon: '💶', label: 'Finanze Personali' },
+    { hash: '#/notes', icon: '📖', label: 'Diario e Note' },
+    { hash: '#/trips', icon: '✈️', label: 'Viaggi' },
+    { hash: '#/archive', icon: '🗂️', label: 'Archivio Documenti' },
+    { hash: '#/settings', icon: '⚙️', label: 'Backup e Opzioni' }
+  ];
+
+  openModal({
+    title: 'Tutte le Sezioni',
+    bodyHTML: `
+      <div class="item-list">
+        ${sections
+          .map(
+            (s) => `
+          <a href="${s.hash}" class="cat-row" data-jump-sec style="padding:12px 14px;font-weight:600;">
+            <span>${s.icon} &nbsp;${escapeHTML(s.label)}</span>
+            <span style="color:var(--text-muted);">›</span>
+          </a>
+        `
+          )
+          .join('')}
+      </div>
+    `,
+    onMount(dialog) {
+      dialog.querySelectorAll('[data-jump-sec]').forEach((a) => {
+        a.addEventListener('click', () => closeModal());
+      });
+    }
+  });
+}
+
+/* ==================== SELETTORE RAPIDO (+) ==================== */
+export function openQuickAddModal(defaultDate = todayLocalISO()) {
+  openModal({
+    title: 'Aggiungi al Planner',
+    bodyHTML: `
+      <div class="quick-picker-grid">
+        <button type="button" class="quick-picker-btn" data-pick="event">
+          <span style="font-size:1.5rem;">📅</span>
+          <span>Appuntamento</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="task">
+          <span style="font-size:1.5rem;">✓</span>
+          <span>Attività To-Do</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="note">
+          <span style="font-size:1.5rem;">📝</span>
+          <span>Nota rapida</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="diary">
+          <span style="font-size:1.5rem;">📖</span>
+          <span>Pagina Diario</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="project">
+          <span style="font-size:1.5rem;">🎯</span>
+          <span>Obiettivo</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="finance">
+          <span style="font-size:1.5rem;">💶</span>
+          <span>Spesa / Entrata</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="trip">
+          <span style="font-size:1.5rem;">✈️</span>
+          <span>Viaggio</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="document">
+          <span style="font-size:1.5rem;">🗂️</span>
+          <span>Documento</span>
+        </button>
+        <button type="button" class="quick-picker-btn" data-pick="habit">
+          <span style="font-size:1.5rem;">🌿</span>
+          <span>Abitudine</span>
+        </button>
+      </div>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('[data-pick="event"]')?.addEventListener('click', () => {
+        openEventModal({ date: defaultDate });
+      });
+      dialog.querySelector('[data-pick="task"]')?.addEventListener('click', () => {
+        openTaskModal({ dueDate: defaultDate });
+      });
+      dialog.querySelector('[data-pick="note"]')?.addEventListener('click', () => {
+        openNoteModal({});
+      });
+      dialog.querySelector('[data-pick="diary"]')?.addEventListener('click', async () => {
+        const existing = await plannerService.getDiaryEntryByDate(defaultDate);
+        openDiaryModal(existing || { date: defaultDate });
+      });
+      dialog.querySelector('[data-pick="project"]')?.addEventListener('click', () => {
+        openProjectModal({});
+      });
+      dialog.querySelector('[data-pick="finance"]')?.addEventListener('click', () => {
+        openTransactionModal({ date: defaultDate });
+      });
+      dialog.querySelector('[data-pick="trip"]')?.addEventListener('click', () => {
+        openTripModal({ startDate: defaultDate, endDate: defaultDate });
+      });
+      dialog.querySelector('[data-pick="document"]')?.addEventListener('click', () => {
+        openDocumentModal({});
+      });
+      dialog.querySelector('[data-pick="habit"]')?.addEventListener('click', () => {
+        openHabitModal({});
+      });
+    }
+  });
+}
+
+/* ==================== MODALE APPUNTAMENTO ==================== */
+export async function openEventModal(initial = {}) {
+  const targetId = initial.masterId || initial.id || null;
+  const masterRecord = targetId ? await plannerService.getEventById(targetId) : null;
+  const src = masterRecord || initial;
+
+  const [categories, projects, linkedNotes] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getProjects({ status: 'all' }),
+    targetId ? plannerService.getNotes({ linkedEventId: targetId }) : Promise.resolve([])
+  ]);
+
+  const isEdit = Boolean(targetId && masterRecord);
+
+  const ev = {
+    title: src.title || '',
+    date: src.date || todayLocalISO(),
+    startTime: src.startTime || '09:00',
+    durationMin: src.durationMin || 60,
+    location: src.location || '',
+    description: src.description || '',
+    categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
+    projectId: src.projectId || '',
+    recurrence: src.recurrence || 'none',
+    recurrenceUntil: src.recurrenceUntil || '',
+    reminderMin: Number(src.reminderMin ?? 0),
+    isCompleted: Boolean(src.isCompleted)
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica appuntamento' : 'Nuovo appuntamento',
+    size: 'lg',
+    bodyHTML: `
+      <form id="event-form" class="form-grid">
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="ev-title">Titolo *</label>
+            ${renderVoiceFieldControls('ev-title', { showListen: false })}
+          </div>
+          <input id="ev-title" class="input" type="text" required maxlength="140" value="${escapeHTML(ev.title)}" placeholder="Es. Visita medica, Riunione...">
+          <div class="voice-live-status" data-voice-status="ev-title"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="ev-date">Data ${ev.recurrence !== 'none' ? 'iniziale *' : '*'}</label>
+            <input id="ev-date" class="input" type="date" required value="${escapeHTML(ev.date)}">
+          </div>
+          <div class="form-field">
+            <label for="ev-time">Ora di inizio</label>
+            <input id="ev-time" class="input" type="time" value="${escapeHTML(ev.startTime)}">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="ev-duration">Durata (minuti)</label>
+            <input id="ev-duration" class="input" type="number" min="5" max="1440" step="5" value="${Number(ev.durationMin)}">
+          </div>
+          <div class="form-field">
+            <label for="ev-category">Categoria</label>
+            <select id="ev-category" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === ev.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="ev-recurrence">Ricorrenza</label>
+            <select id="ev-recurrence" class="select">
+              ${Object.entries(RECURRENCE_LABELS)
+                .map(
+                  ([k, label]) =>
+                    `<option value="${k}" ${k === ev.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="ev-until">Fine ricorrenza (opzionale)</label>
+            <input id="ev-until" class="input" type="date" value="${escapeHTML(ev.recurrenceUntil)}">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="ev-reminder">Promemoria</label>
+            <select id="ev-reminder" class="select">
+              ${REMINDER_OPTIONS.map(
+                (opt) =>
+                  `<option value="${opt.value}" ${opt.value === ev.reminderMin ? 'selected' : ''}>${escapeHTML(opt.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="ev-project">Obiettivo collegato (opzionale)</label>
+            <select id="ev-project" class="select">
+              <option value="">— Nessun obiettivo —</option>
+              ${projects
+                .map(
+                  (p) =>
+                    `<option value="${escapeHTML(p.id)}" ${p.id === ev.projectId ? 'selected' : ''}>${escapeHTML(p.title)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="ev-location">Luogo</label>
+          <input id="ev-location" class="input" type="text" maxlength="140" value="${escapeHTML(ev.location)}" placeholder="Es. Studio, Online, Ufficio...">
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="ev-desc">Descrizione / Dettagli</label>
+            ${renderVoiceFieldControls('ev-desc', { showListen: true })}
+          </div>
+          <textarea id="ev-desc" class="textarea" placeholder="Annotazioni sull'appuntamento (puoi anche dettare con la voce)...">${escapeHTML(ev.description)}</textarea>
+          <div class="voice-live-status" data-voice-status="ev-desc"></div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.92rem;">
+            <input id="ev-completed" type="checkbox" ${ev.isCompleted ? 'checked' : ''}>
+            <span>Segna appuntamento come completato</span>
+          </label>
+          ${
+            isEdit
+              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-ev-ics" title="Esporta promemoria per calendario/sveglia di sistema">⏰ Sveglia di sistema (.ics)</button>`
+              : ''
+          }
+        </div>
+
+        ${
+          isEdit
+            ? `
+          <div style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <strong style="font-size:0.88rem;">Note associate (${linkedNotes.length})</strong>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-add-linked-note">+ Associa nota</button>
+            </div>
+            ${
+              linkedNotes.length
+                ? `<div class="item-list">${linkedNotes
+                    .map(
+                      (n) =>
+                        `<div class="cat-row" data-open-note="${escapeHTML(n.id)}" style="cursor:pointer;">
+                          <span>📝 ${escapeHTML(n.title)}</span>
+                          <span style="font-size:0.78rem;color:var(--text-muted);">Apri ›</span>
+                        </div>`
+                    )
+                    .join('')}</div>`
+                : `<p style="font-size:0.83rem;color:var(--text-muted);">Nessuna nota collegata a questo appuntamento.</p>`
+            }
+          </div>
+        `
+            : ''
+        }
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-ev-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="event-form" class="btn btn-primary">Salva appuntamento</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#event-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveEvent({
+            id: isEdit ? targetId : undefined,
+            title: dialog.querySelector('#ev-title').value,
+            date: dialog.querySelector('#ev-date').value,
+            startTime: dialog.querySelector('#ev-time').value,
+            durationMin: Number(dialog.querySelector('#ev-duration').value),
+            categoryId: dialog.querySelector('#ev-category').value,
+            projectId: dialog.querySelector('#ev-project').value || null,
+            recurrence: dialog.querySelector('#ev-recurrence').value,
+            recurrenceUntil: dialog.querySelector('#ev-until').value,
+            reminderMin: Number(dialog.querySelector('#ev-reminder').value),
+            location: dialog.querySelector('#ev-location').value,
+            description: dialog.querySelector('#ev-desc').value,
+            isCompleted: dialog.querySelector('#ev-completed').checked
+          });
+          closeModal();
+          showToast(isEdit ? 'Appuntamento aggiornato.' : 'Appuntamento salvato.');
+        } catch (err) {
+          showToast(err.message || 'Errore durante il salvataggio.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-ev-ics')?.addEventListener('click', () => {
+        downloadEventICS({ ...masterRecord, date: initial.occurrenceDate || masterRecord.date });
+        showToast('File sveglia/calendario (.ics) scaricato.');
+      });
+
+      dialog.querySelector('#btn-ev-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina appuntamento',
+          message: `Vuoi eliminare "${ev.title}"?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteEvent(targetId);
+          showToast('Appuntamento eliminato.');
+        }
+      });
+
+      dialog.querySelector('#btn-add-linked-note')?.addEventListener('click', () => {
+        openNoteModal({
+          linkedEventId: targetId,
+          categoryId: ev.categoryId,
+          title: `Appunti: ${ev.title}`
+        });
+      });
+
+      dialog.querySelectorAll('[data-open-note]').forEach((row) => {
+        row.addEventListener('click', async () => {
+          const note = await plannerService.getNoteById(row.dataset.openNote);
+          if (note) openNoteModal(note);
+        });
+      });
+    }
+  });
+}
+
+/* ==================== MODALE ATTIVITÀ (TO-DO) ==================== */
+export async function openTaskModal(initial = {}) {
+  const [categories, projects] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getProjects({ status: 'all' })
+  ]);
+  const isEdit = Boolean(initial.id);
+
+  const task = {
+    title: initial.title || '',
+    description: initial.description || '',
+    horizon: initial.horizon || 'daily',
+    priority: initial.priority || 'medium',
+    dueDate: initial.dueDate || '',
+    categoryId: initial.categoryId || categories[0]?.id || 'cat-personal',
+    projectId: initial.projectId || '',
+    recurrence: initial.recurrence || 'none',
+    status: initial.status || 'todo',
+    progressPct: Number(initial.progressPct ?? 0)
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica attività' : 'Nuova attività',
+    size: 'lg',
+    bodyHTML: `
+      <form id="task-form" class="form-grid">
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tk-title">Titolo attività *</label>
+            ${renderVoiceFieldControls('tk-title', { showListen: false })}
+          </div>
+          <input id="tk-title" class="input" type="text" required maxlength="160" value="${escapeHTML(task.title)}" placeholder="Cosa devi completare?">
+          <div class="voice-live-status" data-voice-status="tk-title"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tk-horizon">Orizzonte</label>
+            <select id="tk-horizon" class="select">
+              <option value="daily" ${task.horizon === 'daily' ? 'selected' : ''}>Giornaliera</option>
+              <option value="weekly" ${task.horizon === 'weekly' ? 'selected' : ''}>Settimanale</option>
+              <option value="monthly" ${task.horizon === 'monthly' ? 'selected' : ''}>Mensile</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tk-priority">Priorità</label>
+            <select id="tk-priority" class="select">
+              <option value="high" ${task.priority === 'high' ? 'selected' : ''}>Alta</option>
+              <option value="medium" ${task.priority === 'medium' ? 'selected' : ''}>Media</option>
+              <option value="low" ${task.priority === 'low' ? 'selected' : ''}>Bassa</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tk-due">Scadenza (opzionale)</label>
+            <input id="tk-due" class="input" type="date" value="${escapeHTML(task.dueDate)}">
+          </div>
+          <div class="form-field">
+            <label for="tk-recurrence">Attività ricorrente</label>
+            <select id="tk-recurrence" class="select">
+              ${Object.entries(RECURRENCE_LABELS)
+                .map(
+                  ([k, label]) =>
+                    `<option value="${k}" ${k === task.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tk-category">Categoria</label>
+            <select id="tk-category" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === task.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tk-project">Obiettivo / Progetto associato</label>
+            <select id="tk-project" class="select">
+              <option value="">— Nessun obiettivo —</option>
+              ${projects
+                .map(
+                  (p) =>
+                    `<option value="${escapeHTML(p.id)}" ${p.id === task.projectId ? 'selected' : ''}>${escapeHTML(p.title)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tk-status">Stato</label>
+            <select id="tk-status" class="select">
+              <option value="todo" ${task.status === 'todo' ? 'selected' : ''}>Da iniziare</option>
+              <option value="in_progress" ${task.status === 'in_progress' ? 'selected' : ''}>In corso</option>
+              <option value="done" ${task.status === 'done' ? 'selected' : ''}>Completata</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tk-progress">Avanzamento: <span id="tk-progress-val">${task.progressPct}%</span></label>
+            <input id="tk-progress" type="range" min="0" max="100" step="10" value="${task.progressPct}" style="margin-top:10px;">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tk-desc">Note / Dettagli</label>
+            ${renderVoiceFieldControls('tk-desc', { showListen: true })}
+          </div>
+          <textarea id="tk-desc" class="textarea" placeholder="Dettagli o sotto-passaggi (puoi dettare con la voce)...">${escapeHTML(task.description)}</textarea>
+          <div class="voice-live-status" data-voice-status="tk-desc"></div>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-tk-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="task-form" class="btn btn-primary">Salva attività</button>
+    `,
+    onMount(dialog) {
+      const rangeEl = dialog.querySelector('#tk-progress');
+      const labelEl = dialog.querySelector('#tk-progress-val');
+      const statusEl = dialog.querySelector('#tk-status');
+
+      rangeEl?.addEventListener('input', () => {
+        labelEl.textContent = `${rangeEl.value}%`;
+        if (Number(rangeEl.value) === 100) statusEl.value = 'done';
+        else if (Number(rangeEl.value) > 0 && statusEl.value === 'todo') statusEl.value = 'in_progress';
+      });
+
+      statusEl?.addEventListener('change', () => {
+        if (statusEl.value === 'done') {
+          rangeEl.value = 100;
+          labelEl.textContent = '100%';
+        } else if (statusEl.value === 'todo' && Number(rangeEl.value) === 100) {
+          rangeEl.value = 0;
+          labelEl.textContent = '0%';
+        }
+      });
+
+      dialog.querySelector('#task-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveTask({
+            id: initial.id,
+            title: dialog.querySelector('#tk-title').value,
+            horizon: dialog.querySelector('#tk-horizon').value,
+            priority: dialog.querySelector('#tk-priority').value,
+            dueDate: dialog.querySelector('#tk-due').value,
+            recurrence: dialog.querySelector('#tk-recurrence').value,
+            categoryId: dialog.querySelector('#tk-category').value,
+            projectId: dialog.querySelector('#tk-project').value || null,
+            status: statusEl.value,
+            progressPct: Number(rangeEl.value),
+            description: dialog.querySelector('#tk-desc').value
+          });
+          closeModal();
+          showToast(isEdit ? 'Attività aggiornata.' : 'Attività aggiunta.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio attività.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-tk-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina attività',
+          message: `Vuoi eliminare l'attività "${task.title}"?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteTask(initial.id);
+          showToast('Attività eliminata.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE NOTA ==================== */
+export async function openNoteModal(initial = {}) {
+  const [categories, events, projects] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getEvents({ rawOnly: true }),
+    plannerService.getProjects({ status: 'all' })
+  ]);
+  const isEdit = Boolean(initial.id);
+
+  const note = {
+    title: initial.title || '',
+    content: initial.content || '',
+    categoryId: initial.categoryId || 'cat-ideas',
+    pinned: Boolean(initial.pinned),
+    linkedEventId: initial.linkedEventId || '',
+    linkedProjectId: initial.linkedProjectId || ''
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica nota' : 'Nuova nota',
+    size: 'lg',
+    bodyHTML: `
+      <form id="note-form" class="form-grid">
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="nt-title">Titolo</label>
+            ${renderVoiceFieldControls('nt-title', { showListen: false })}
+          </div>
+          <input id="nt-title" class="input" type="text" maxlength="160" value="${escapeHTML(note.title)}" placeholder="Titolo della nota...">
+          <div class="voice-live-status" data-voice-status="nt-title"></div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="nt-category">Categoria</label>
+            <select id="nt-category" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === note.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="nt-project">Associa a un Obiettivo (opzionale)</label>
+            <select id="nt-project" class="select">
+              <option value="">— Nessun obiettivo —</option>
+              ${projects
+                .map(
+                  (p) =>
+                    `<option value="${escapeHTML(p.id)}" ${p.id === note.linkedProjectId ? 'selected' : ''}>🎯 ${escapeHTML(p.title)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="nt-event">Associa a un Appuntamento (opzionale)</label>
+          <select id="nt-event" class="select">
+            <option value="">— Nessun appuntamento —</option>
+            ${events
+              .map(
+                (ev) =>
+                  `<option value="${escapeHTML(ev.id)}" ${ev.id === note.linkedEventId ? 'selected' : ''}>${escapeHTML(formatDateIT(ev.date))} · ${escapeHTML(ev.title)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="nt-content">Contenuto *</label>
+            ${renderVoiceFieldControls('nt-content', { showListen: true })}
+          </div>
+          <textarea id="nt-content" class="textarea" style="min-height:170px;" placeholder="Scrivi o detta qui i tuoi appunti...">${escapeHTML(note.content)}</textarea>
+          <div class="voice-live-status" data-voice-status="nt-content"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.92rem;">
+          <input id="nt-pinned" type="checkbox" ${note.pinned ? 'checked' : ''}>
+          <span>📌 Fissa questa nota in evidenza</span>
+        </label>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-nt-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="note-form" class="btn btn-primary">Salva nota</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#note-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveNote({
+            id: initial.id,
+            title: dialog.querySelector('#nt-title').value,
+            categoryId: dialog.querySelector('#nt-category').value,
+            linkedProjectId: dialog.querySelector('#nt-project').value || null,
+            linkedEventId: dialog.querySelector('#nt-event').value || null,
+            content: dialog.querySelector('#nt-content').value,
+            pinned: dialog.querySelector('#nt-pinned').checked
+          });
+          closeModal();
+          showToast(isEdit ? 'Nota aggiornata.' : 'Nota salvata.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio nota.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-nt-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina nota',
+          message: `Vuoi eliminare la nota "${note.title || 'senza titolo'}"?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteNote(initial.id);
+          showToast('Nota eliminata.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE DIARIO GIORNALIERO ==================== */
+export async function openDiaryModal(initial = {}) {
+  const isEdit = Boolean(initial.id);
+  const entry = {
+    date: initial.date || store.getState().diaryDate || todayLocalISO(),
+    mood: initial.mood || 'sereno',
+    title: initial.title || '',
+    content: initial.content || ''
+  };
+
+  openModal({
+    title: isEdit ? `Diario · ${formatDateIT(entry.date)}` : 'Pagina di Diario Giornaliero',
+    size: 'lg',
+    bodyHTML: `
+      <form id="diary-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="dy-date">Data *</label>
+            <input id="dy-date" class="input" type="date" required value="${escapeHTML(entry.date)}">
+          </div>
+          <div class="form-field">
+            <div class="field-label-bar">
+              <label for="dy-title">Titolo della giornata (opzionale)</label>
+              ${renderVoiceFieldControls('dy-title', { showListen: false })}
+            </div>
+            <input id="dy-title" class="input" type="text" maxlength="140" value="${escapeHTML(entry.title)}" placeholder="Un pensiero per riassumere oggi...">
+            <div class="voice-live-status" data-voice-status="dy-title"></div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label>Stato d'animo</label>
+          <div class="mood-selector" id="dy-mood-box">
+            ${DIARY_MOODS.map(
+              (m) => `
+              <button type="button" class="mood-chip ${m.id === entry.mood ? 'selected' : ''}" data-mood="${m.id}">
+                ${escapeHTML(m.label)}
+              </button>
+            `
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="dy-content">Racconta la tua giornata *</label>
+            ${renderVoiceFieldControls('dy-content', { showListen: true })}
+          </div>
+          <textarea id="dy-content" class="textarea" style="min-height:210px;" placeholder="Scrivi o detta liberamente riflessioni, gratitudine e momenti della giornata...">${escapeHTML(entry.content)}</textarea>
+          <div class="voice-live-status" data-voice-status="dy-content"></div>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-dy-delete" style="margin-right:auto;">Elimina pagina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="diary-form" class="btn btn-primary">Salva pagina di diario</button>
+    `,
+    onMount(dialog) {
+      let selectedMood = entry.mood;
+
+      dialog.querySelectorAll('[data-mood]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          selectedMood = chip.dataset.mood;
+          dialog.querySelectorAll('[data-mood]').forEach((c) => {
+            c.classList.toggle('selected', c.dataset.mood === selectedMood);
+          });
+        });
+      });
+
+      dialog.querySelector('#diary-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const chosenDate = dialog.querySelector('#dy-date').value;
+          await plannerService.saveDiaryEntry({
+            id: initial.id,
+            date: chosenDate,
+            mood: selectedMood,
+            title: dialog.querySelector('#dy-title').value,
+            content: dialog.querySelector('#dy-content').value
+          });
+          store.setState({ notesTab: 'diary', diaryDate: chosenDate }, true);
+          closeModal();
+          showToast('Pagina di diario salvata.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio diario.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-dy-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina pagina di diario',
+          message: `Vuoi eliminare la pagina di diario del ${formatDateIT(entry.date)}?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteNote(initial.id);
+          showToast('Pagina di diario eliminata.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE OBIETTIVO / PROGETTO ==================== */
+export async function openProjectModal(initial = {}) {
+  const categories = await plannerService.getCategories();
+  const isEdit = Boolean(initial.id);
+  const fullProj = isEdit ? await plannerService.getProjectById(initial.id) : null;
+  const src = fullProj || initial;
+
+  const proj = {
+    title: src.title || '',
+    description: src.description || '',
+    categoryId: src.categoryId || 'cat-work',
+    deadline: src.deadline || '',
+    status: src.status || 'active',
+    manualProgressPct: Number(src.manualProgressPct ?? 0),
+    attachmentRef: src.attachmentRef || '',
+    history: Array.isArray(src.history) ? src.history : [],
+    totalTasks: Number(src.totalTasks || 0)
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica obiettivo / progetto' : 'Nuovo obiettivo o progetto',
+    size: 'lg',
+    bodyHTML: `
+      <form id="project-form" class="form-grid">
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="pr-title">Titolo obiettivo / progetto *</label>
+            ${renderVoiceFieldControls('pr-title', { showListen: false })}
+          </div>
+          <input id="pr-title" class="input" type="text" required maxlength="150" value="${escapeHTML(proj.title)}" placeholder="Es. Ristrutturazione studio, Corso di inglese...">
+          <div class="voice-live-status" data-voice-status="pr-title"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="pr-category">Categoria</label>
+            <select id="pr-category" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === proj.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="pr-deadline">Scadenza obiettivo</label>
+            <input id="pr-deadline" class="input" type="date" value="${escapeHTML(proj.deadline)}">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="pr-status">Stato</label>
+            <select id="pr-status" class="select">
+              <option value="active" ${proj.status === 'active' ? 'selected' : ''}>In corso</option>
+              <option value="paused" ${proj.status === 'paused' ? 'selected' : ''}>In pausa</option>
+              <option value="completed" ${proj.status === 'completed' ? 'selected' : ''}>Completato</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="pr-progress">
+              ${
+                proj.totalTasks > 0
+                  ? `Avanzamento automatico (${fullProj.completedTasks}/${proj.totalTasks} task): ${fullProj.computedProgress}%`
+                  : `Avanzamento manuale: <span id="pr-prog-val">${proj.manualProgressPct}%</span>`
+              }
+            </label>
+            <input id="pr-progress" type="range" min="0" max="100" step="5" value="${proj.manualProgressPct}" ${proj.totalTasks > 0 ? 'disabled' : ''} style="margin-top:10px;">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="pr-desc">Descrizione e risultati attesi</label>
+            ${renderVoiceFieldControls('pr-desc', { showListen: true })}
+          </div>
+          <textarea id="pr-desc" class="textarea" placeholder="Descrivi l'obiettivo e i passi principali...">${escapeHTML(proj.description)}</textarea>
+          <div class="voice-live-status" data-voice-status="pr-desc"></div>
+        </div>
+
+        <div class="form-field">
+          <label for="pr-attach">Link o riferimento documento esterno (opzionale)</label>
+          <input id="pr-attach" class="input" type="text" maxlength="260" value="${escapeHTML(proj.attachmentRef)}" placeholder="Es. https://drive.google.com/... oppure riferimento cartella">
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="pr-history-note">Aggiungi nota allo storico progressi (opzionale)</label>
+            ${renderVoiceFieldControls('pr-history-note', { showListen: false })}
+          </div>
+          <input id="pr-history-note" class="input" type="text" maxlength="200" placeholder="Es. Completata prima fase di ricerca...">
+          <div class="voice-live-status" data-voice-status="pr-history-note"></div>
+        </div>
+
+        ${
+          isEdit && proj.history.length > 0
+            ? `
+          <div>
+            <strong style="font-size:0.86rem;display:block;margin-bottom:6px;">Storico dei progressi (${proj.history.length})</strong>
+            <div class="history-list">
+              ${proj.history
+                .map(
+                  (h) => `
+                <div class="history-item">
+                  <strong>${escapeHTML(formatDateTimeIT(h.at))}</strong> — ${escapeHTML(h.text)}
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+            : ''
+        }
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-pr-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="project-form" class="btn btn-primary">Salva obiettivo</button>
+    `,
+    onMount(dialog) {
+      const rangeEl = dialog.querySelector('#pr-progress');
+      const valEl = dialog.querySelector('#pr-prog-val');
+      rangeEl?.addEventListener('input', () => {
+        if (valEl) valEl.textContent = `${rangeEl.value}%`;
+      });
+
+      dialog.querySelector('#project-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveProject({
+            id: initial.id,
+            title: dialog.querySelector('#pr-title').value,
+            categoryId: dialog.querySelector('#pr-category').value,
+            deadline: dialog.querySelector('#pr-deadline').value,
+            status: dialog.querySelector('#pr-status').value,
+            manualProgressPct: Number(rangeEl.value),
+            description: dialog.querySelector('#pr-desc').value,
+            attachmentRef: dialog.querySelector('#pr-attach').value,
+            newHistoryNote: dialog.querySelector('#pr-history-note').value
+          });
+          closeModal();
+          showToast(isEdit ? 'Obiettivo aggiornato.' : 'Obiettivo creato.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio obiettivo.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-pr-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina obiettivo',
+          message: `Vuoi eliminare "${proj.title}"? Le attività collegate resteranno salvate.`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteProject(initial.id);
+          showToast('Obiettivo eliminato.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE ABITUDINE PERSONALIZZATA ==================== */
+export function openHabitModal(initial = {}) {
+  const isEdit = Boolean(initial.id);
+  const hab = {
+    name: initial.name || '',
+    icon: initial.icon || '🌿',
+    unit: initial.unit || 'min',
+    dailyTarget: Number(initial.dailyTarget ?? 30),
+    step: Number(initial.step ?? 5),
+    color: initial.color || WARM_HABIT_COLORS[0]
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica abitudine' : 'Nuova abitudine personalizzata',
+    bodyHTML: `
+      <form id="habit-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="hb-name">Nome abitudine *</label>
+            <input id="hb-name" class="input" type="text" required maxlength="60" value="${escapeHTML(hab.name)}" placeholder="Es. Meditazione, Stretching...">
+          </div>
+          <div class="form-field">
+            <label for="hb-icon">Icona (emoji)</label>
+            <input id="hb-icon" class="input" type="text" maxlength="4" value="${escapeHTML(hab.icon)}">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="hb-target">Obiettivo giornaliero *</label>
+            <input id="hb-target" class="input" type="number" min="0.5" max="10000" step="0.5" required value="${hab.dailyTarget}">
+          </div>
+          <div class="form-field">
+            <label for="hb-unit">Unità di misura *</label>
+            <input id="hb-unit" class="input" type="text" required maxlength="24" value="${escapeHTML(hab.unit)}" placeholder="min, km, bicchieri, ore, pagine...">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="hb-step">Incremento rapido (+/-)</label>
+            <input id="hb-step" class="input" type="number" min="0.25" max="1000" step="0.25" required value="${hab.step}">
+          </div>
+          <div class="form-field">
+            <label for="hb-color">Colore caldo</label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
+              ${WARM_HABIT_COLORS.map(
+                (hex) =>
+                  `<button type="button" data-hb-hex="${hex}" style="width:26px;height:26px;border-radius:50%;border:2px solid var(--border-strong);background:${hex};cursor:pointer;" aria-label="Colore ${hex}"></button>`
+              ).join('')}
+              <input id="hb-color" type="color" value="${escapeHTML(hab.color)}" style="width:36px;height:30px;border:none;background:none;cursor:pointer;">
+            </div>
+          </div>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-hb-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="habit-form" class="btn btn-primary">Salva abitudine</button>
+    `,
+    onMount(dialog) {
+      const colorInput = dialog.querySelector('#hb-color');
+      dialog.querySelectorAll('[data-hb-hex]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          colorInput.value = btn.dataset.hbHex;
+        });
+      });
+
+      dialog.querySelector('#habit-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveHabit({
+            id: initial.id,
+            name: dialog.querySelector('#hb-name').value,
+            icon: dialog.querySelector('#hb-icon').value,
+            dailyTarget: Number(dialog.querySelector('#hb-target').value),
+            unit: dialog.querySelector('#hb-unit').value,
+            step: Number(dialog.querySelector('#hb-step').value),
+            color: colorInput.value
+          });
+          closeModal();
+          showToast(isEdit ? 'Abitudine aggiornata.' : 'Nuova abitudine creata.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio abitudine.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-hb-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina abitudine',
+          message: `Vuoi eliminare "${hab.name}" dal monitoraggio giornaliero?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteHabit(initial.id);
+          showToast('Abitudine eliminata.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE MOVIMENTO FINANZIARIO ==================== */
+export async function openTransactionModal(initial = {}) {
+  const targetId = initial.masterId || initial.id || null;
+  const masterRecord = targetId ? await plannerService.getTransactionById(targetId) : null;
+  const src = masterRecord || initial;
+  const isEdit = Boolean(targetId && masterRecord);
+
+  const [categories, trips] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getTrips({ filter: 'all' })
+  ]);
+
+  const tx = {
+    type: src.type === 'income' ? 'income' : 'expense',
+    amountEuros: src.amountCents ? centsToInputEuros(src.amountCents) : '',
+    date: src.date || todayLocalISO(),
+    categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
+    description: src.description || '',
+    recurrence: src.recurrence || 'none',
+    recurrenceUntil: src.recurrenceUntil || '',
+    tripId: src.tripId || ''
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica movimento finanziario' : 'Nuova spesa o entrata',
+    bodyHTML: `
+      <form id="tx-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tx-type">Tipo movimento *</label>
+            <select id="tx-type" class="select">
+              <option value="expense" ${tx.type === 'expense' ? 'selected' : ''}>− Uscita / Spesa</option>
+              <option value="income" ${tx.type === 'income' ? 'selected' : ''}>+ Entrata</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tx-amount">Importo (€) *</label>
+            <input id="tx-amount" class="input" type="text" inputmode="decimal" required value="${escapeHTML(tx.amountEuros)}" placeholder="Es. 24,50">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tx-date">Data *</label>
+            <input id="tx-date" class="input" type="date" required value="${escapeHTML(tx.date)}">
+          </div>
+          <div class="form-field">
+            <label for="tx-category">Categoria</label>
+            <select id="tx-category" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === tx.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tx-desc">Descrizione</label>
+            ${renderVoiceFieldControls('tx-desc', { showListen: false })}
+          </div>
+          <input id="tx-desc" class="input" type="text" maxlength="160" value="${escapeHTML(tx.description)}" placeholder="Es. Spesa supermercato, Stipendio, Bolletta...">
+          <div class="voice-live-status" data-voice-status="tx-desc"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tx-recurrence">Movimento ricorrente</label>
+            <select id="tx-recurrence" class="select">
+              ${Object.entries(RECURRENCE_LABELS)
+                .map(
+                  ([k, label]) =>
+                    `<option value="${k}" ${k === tx.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tx-until">Fine ricorrenza (opzionale)</label>
+            <input id="tx-until" class="input" type="date" value="${escapeHTML(tx.recurrenceUntil)}">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="tx-trip">Associa al budget di un Viaggio (opzionale)</label>
+          <select id="tx-trip" class="select">
+            <option value="">— Nessun viaggio —</option>
+            ${trips
+              .map(
+                (tr) =>
+                  `<option value="${escapeHTML(tr.id)}" ${tr.id === tx.tripId ? 'selected' : ''}>✈️ ${escapeHTML(tr.title)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-tx-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="tx-form" class="btn btn-primary">Salva movimento</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#tx-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveTransaction({
+            id: isEdit ? targetId : undefined,
+            type: dialog.querySelector('#tx-type').value,
+            amountEuros: dialog.querySelector('#tx-amount').value,
+            date: dialog.querySelector('#tx-date').value,
+            categoryId: dialog.querySelector('#tx-category').value,
+            description: dialog.querySelector('#tx-desc').value,
+            recurrence: dialog.querySelector('#tx-recurrence').value,
+            recurrenceUntil: dialog.querySelector('#tx-until').value,
+            tripId: dialog.querySelector('#tx-trip').value || null
+          });
+          closeModal();
+          showToast(isEdit ? 'Movimento aggiornato.' : 'Movimento registrato.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio movimento.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-tx-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina movimento',
+          message: 'Vuoi eliminare questo movimento finanziario?',
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteTransaction(targetId);
+          showToast('Movimento eliminato.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE VIAGGIO ==================== */
+export async function openTripModal(initial = {}) {
+  const categories = await plannerService.getCategories();
+  const isEdit = Boolean(initial.id);
+  const fullTrip = isEdit ? await plannerService.getTripById(initial.id) : null;
+  const src = fullTrip || initial;
+
+  const tr = {
+    title: src.title || '',
+    destination: src.destination || '',
+    startDate: src.startDate || todayLocalISO(),
+    endDate: src.endDate || src.startDate || todayLocalISO(),
+    budgetEuros: src.budgetCents ? centsToInputEuros(src.budgetCents) : '',
+    categoryId: src.categoryId || 'cat-personal',
+    bookingsText: src.bookingsText || '',
+    itineraryText: src.itineraryText || '',
+    notes: src.notes || ''
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica viaggio' : 'Pianifica nuovo viaggio',
+    size: 'lg',
+    bodyHTML: `
+      <form id="trip-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-field">
+            <div class="field-label-bar">
+              <label for="tr-title">Nome del viaggio *</label>
+              ${renderVoiceFieldControls('tr-title', { showListen: false })}
+            </div>
+            <input id="tr-title" class="input" type="text" required maxlength="140" value="${escapeHTML(tr.title)}" placeholder="Es. Weekend a Firenze, Vacanza estiva...">
+            <div class="voice-live-status" data-voice-status="tr-title"></div>
+          </div>
+          <div class="form-field">
+            <label for="tr-dest">Destinazione</label>
+            <input id="tr-dest" class="input" type="text" maxlength="140" value="${escapeHTML(tr.destination)}" placeholder="Città, regione o Paese...">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tr-start">Data partenza *</label>
+            <input id="tr-start" class="input" type="date" required value="${escapeHTML(tr.startDate)}">
+          </div>
+          <div class="form-field">
+            <label for="tr-end">Data ritorno *</label>
+            <input id="tr-end" class="input" type="date" required value="${escapeHTML(tr.endDate)}">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="tr-budget">Budget previsto (€)</label>
+            <input id="tr-budget" class="input" type="text" inputmode="decimal" value="${escapeHTML(tr.budgetEuros)}" placeholder="Es. 600,00">
+          </div>
+          <div class="form-field">
+            <label for="tr-cat">Categoria</label>
+            <select id="tr-cat" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === tr.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tr-bookings">Prenotazioni (voli, treni, hotel, codici)</label>
+            ${renderVoiceFieldControls('tr-bookings', { showListen: true })}
+          </div>
+          <textarea id="tr-bookings" class="textarea" placeholder="Es. Treno Frecciarossa 09:15 PNR ABC123, Hotel Centro check-in ore 14...">${escapeHTML(tr.bookingsText)}</textarea>
+          <div class="voice-live-status" data-voice-status="tr-bookings"></div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tr-itinerary">Itinerario e tappe</label>
+            ${renderVoiceFieldControls('tr-itinerary', { showListen: true })}
+          </div>
+          <textarea id="tr-itinerary" class="textarea" placeholder="Giorno 1: arrivo e visita centro storico...">${escapeHTML(tr.itineraryText)}</textarea>
+          <div class="voice-live-status" data-voice-status="tr-itinerary"></div>
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="tr-notes">Documenti, bagaglio e note utili</label>
+            ${renderVoiceFieldControls('tr-notes', { showListen: true })}
+          </div>
+          <textarea id="tr-notes" class="textarea" placeholder="Carta d'identità, biglietti, cose da mettere in valigia...">${escapeHTML(tr.notes)}</textarea>
+          <div class="voice-live-status" data-voice-status="tr-notes"></div>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-tr-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="trip-form" class="btn btn-primary">Salva viaggio</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#trip-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveTrip({
+            id: initial.id,
+            title: dialog.querySelector('#tr-title').value,
+            destination: dialog.querySelector('#tr-dest').value,
+            startDate: dialog.querySelector('#tr-start').value,
+            endDate: dialog.querySelector('#tr-end').value,
+            budgetEuros: dialog.querySelector('#tr-budget').value,
+            categoryId: dialog.querySelector('#tr-cat').value,
+            bookingsText: dialog.querySelector('#tr-bookings').value,
+            itineraryText: dialog.querySelector('#tr-itinerary').value,
+            notes: dialog.querySelector('#tr-notes').value
+          });
+          closeModal();
+          showToast(isEdit ? 'Viaggio aggiornato.' : 'Viaggio pianificato.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio viaggio.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-tr-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina viaggio',
+          message: `Vuoi eliminare il viaggio "${tr.title}"?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteTrip(initial.id);
+          showToast('Viaggio eliminato.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE DOCUMENTO D'ARCHIVIO ==================== */
+export async function openDocumentModal(initial = {}) {
+  const [categories, projects, trips] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getProjects({ status: 'all' }),
+    plannerService.getTrips({ filter: 'all' })
+  ]);
+  const isEdit = Boolean(initial.id);
+
+  const doc = {
+    title: initial.title || '',
+    categoryId: initial.categoryId || 'cat-personal',
+    description: initial.description || '',
+    tagsText: initial.tagsText || '',
+    externalUrl: initial.externalUrl || '',
+    fileName: initial.fileName || '',
+    sizeBytes: Number(initial.sizeBytes || 0),
+    projectId: initial.projectId || '',
+    tripId: initial.tripId || ''
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica documento in archivio' : 'Nuovo documento in archivio',
+    size: 'lg',
+    bodyHTML: `
+      <form id="doc-form" class="form-grid">
+        <div class="form-row-2">
+          <div class="form-field">
+            <div class="field-label-bar">
+              <label for="dc-title">Titolo documento *</label>
+              ${renderVoiceFieldControls('dc-title', { showListen: false })}
+            </div>
+            <input id="dc-title" class="input" type="text" required maxlength="150" value="${escapeHTML(doc.title)}" placeholder="Es. Garanzia elettrodomestico, Polizza, Biglietto...">
+            <div class="voice-live-status" data-voice-status="dc-title"></div>
+          </div>
+          <div class="form-field">
+            <label for="dc-cat">Categoria</label>
+            <select id="dc-cat" class="select">
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHTML(c.id)}" ${c.id === doc.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="dc-file">Allega copia locale in memoria (PDF, immagine, testo — max 5 MB)</label>
+          <input id="dc-file" class="input" type="file" style="padding:7px;">
+          ${
+            doc.fileName
+              ? `<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.82rem;color:var(--accent-secondary);margin-top:4px;">
+                  <span>📎 File attuale: <strong>${escapeHTML(doc.fileName)}</strong> (${(doc.sizeBytes / 1024).toFixed(1)} KB)</span>
+                  <label style="color:var(--danger);cursor:pointer;"><input type="checkbox" id="dc-remove-file"> Rimuovi allegato</label>
+                </div>`
+              : ''
+          }
+        </div>
+
+        <div class="form-field">
+          <label for="dc-url">Oppure collegamento esterno / percorso di riferimento</label>
+          <input id="dc-url" class="input" type="text" maxlength="300" value="${escapeHTML(doc.externalUrl)}" placeholder="Es. https://drive.google.com/... o posizione faldone">
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="dc-proj">Associa a un Obiettivo (opzionale)</label>
+            <select id="dc-proj" class="select">
+              <option value="">— Nessun obiettivo —</option>
+              ${projects
+                .map(
+                  (p) =>
+                    `<option value="${escapeHTML(p.id)}" ${p.id === doc.projectId ? 'selected' : ''}>🎯 ${escapeHTML(p.title)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="dc-trip">Associa a un Viaggio (opzionale)</label>
+            <select id="dc-trip" class="select">
+              <option value="">— Nessun viaggio —</option>
+              ${trips
+                .map(
+                  (tr) =>
+                    `<option value="${escapeHTML(tr.id)}" ${tr.id === doc.tripId ? 'selected' : ''}>✈️ ${escapeHTML(tr.title)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="dc-tags">Parole chiave / Tag (separati da virgola)</label>
+          <input id="dc-tags" class="input" type="text" maxlength="140" value="${escapeHTML(doc.tagsText)}" placeholder="Es. casa, garanzia, 2026, fiscale">
+        </div>
+
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="dc-desc">Note descrittive</label>
+            ${renderVoiceFieldControls('dc-desc', { showListen: true })}
+          </div>
+          <textarea id="dc-desc" class="textarea" placeholder="Annota scadenze, numeri di pratica o riepilogo del documento...">${escapeHTML(doc.description)}</textarea>
+          <div class="voice-live-status" data-voice-status="dc-desc"></div>
+        </div>
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-dc-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="doc-form" class="btn btn-primary">Salva documento</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#doc-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const fileInput = dialog.querySelector('#dc-file');
+          const pickedFile = fileInput?.files?.[0] || null;
+          let newAttachment = null;
+
+          if (pickedFile) {
+            if (pickedFile.size > MAX_ATTACHMENT_BYTES) {
+              throw new Error("Il file selezionato supera il limite di 5 MB. Usa un file più leggero o un link esterno.");
+            }
+            const dataUrl = await readFileAsDataURL(pickedFile);
+            newAttachment = {
+              fileName: pickedFile.name,
+              mimeType: pickedFile.type || 'application/octet-stream',
+              sizeBytes: pickedFile.size,
+              dataUrl
+            };
+          }
+
+          await plannerService.saveDocument({
+            id: initial.id,
+            title: dialog.querySelector('#dc-title').value,
+            categoryId: dialog.querySelector('#dc-cat').value,
+            externalUrl: dialog.querySelector('#dc-url').value,
+            projectId: dialog.querySelector('#dc-proj').value || null,
+            tripId: dialog.querySelector('#dc-trip').value || null,
+            tagsText: dialog.querySelector('#dc-tags').value,
+            description: dialog.querySelector('#dc-desc').value,
+            removeAttachment: Boolean(dialog.querySelector('#dc-remove-file')?.checked),
+            newAttachment
+          });
+          closeModal();
+          showToast(isEdit ? 'Documento aggiornato.' : 'Documento archiviato.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio documento.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-dc-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina documento',
+          message: `Vuoi eliminare "${doc.title}" dall'archivio?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteDocument(initial.id);
+          showToast('Documento eliminato.');
+        }
+      });
+    }
+  });
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Impossibile leggere il file selezionato.'));
+    reader.readAsDataURL(file);
+  });
+}
