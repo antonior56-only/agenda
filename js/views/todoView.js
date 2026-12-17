@@ -2,7 +2,8 @@ import { isRecurringRule, RECURRENCE_LABELS } from '../core/recurrence.js';
 import { buildTaskSpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
 import { escapeHTML, formatDateIT, todayLocalISO } from '../core/utils.js';
-import { openTaskModal } from '../components/modal.js';
+import { closeModal, openModal, openTaskModal } from '../components/modal.js';
+import { showToast } from '../components/toast.js';
 import { plannerService } from '../services/plannerService.js';
 
 const HORIZON_LABELS = {
@@ -31,6 +32,7 @@ export async function renderTodoView(container) {
         <p class="page-subtitle">Organizza impegni giornalieri, settimanali, mensili e ricorrenti</p>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="todo-templates-btn" title="Crea subito più attività da una checklist riutilizzabile">📋 Modelli Checklist</button>
         <button type="button" class="btn btn-secondary" id="todo-speak-all" data-speak-id="todo-all">🔊 Ascolta attività</button>
         <button type="button" class="btn btn-primary" id="todo-new-btn">+ Nuova attività</button>
       </div>
@@ -209,6 +211,10 @@ export async function renderTodoView(container) {
     openTaskModal({ horizon, projectId });
   });
 
+  container.querySelector('#todo-templates-btn')?.addEventListener('click', () => {
+    openChecklistTemplatesModal(categories);
+  });
+
   container.querySelectorAll('[data-horizon]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.setState({ todoHorizon: btn.dataset.horizon });
@@ -231,4 +237,122 @@ export async function renderTodoView(container) {
     store.setState({ todoSearch: e.target.value }, true);
     refreshListOnly();
   });
+}
+
+function openChecklistTemplatesModal(categories) {
+  const renderModal = () => {
+    const templates = plannerService.getChecklistTemplates();
+    openModal({
+      title: '📋 Modelli Checklist Riutilizzabili',
+      size: 'lg',
+      bodyHTML: `
+        <div class="form-grid">
+          <p style="font-size:0.88rem;color:var(--text-secondary);">
+            Scegli un modello per aggiungere subito tutte le sue attività nella To-Do List, oppure crea una tua checklist riutilizzabile.
+          </p>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="tpl-apply-cat">Categoria per le attività create</label>
+              <select id="tpl-apply-cat" class="select">
+                ${categories
+                  .map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="tpl-apply-date">Scadenza comune (opzionale)</label>
+              <input id="tpl-apply-date" class="input" type="date" value="${escapeHTML(todayLocalISO())}">
+            </div>
+          </div>
+
+          <div class="item-list">
+            ${templates
+              .map(
+                (t) => `
+              <div class="list-item" style="align-items:flex-start;">
+                <div class="item-body">
+                  <div class="item-title-row">
+                    <span class="item-title">${escapeHTML(t.name)}</span>
+                    <span class="badge">${t.items.length} voci</span>
+                  </div>
+                  <div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;">
+                    ${escapeHTML(t.items.slice(0, 3).join(' · '))}${t.items.length > 3 ? ' …' : ''}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  <button type="button" class="btn btn-primary btn-sm" data-apply-tpl="${escapeHTML(t.id)}">Applica</button>
+                  ${
+                    !t.builtin
+                      ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" data-del-tpl="${escapeHTML(t.id)}" title="Elimina modello">✕</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+
+          <details style="background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;">
+            <summary style="cursor:pointer;font-weight:650;font-size:0.9rem;">+ Crea nuovo modello personalizzato</summary>
+            <form id="new-tpl-form" class="form-grid" style="margin-top:10px;">
+              <div class="form-field">
+                <label for="new-tpl-name">Nome modello *</label>
+                <input id="new-tpl-name" class="input" type="text" required maxlength="80" placeholder="Es. Preparazione riunione, Spesa weekend...">
+              </div>
+              <div class="form-field">
+                <label for="new-tpl-items">Voci della checklist (una per riga) *</label>
+                <textarea id="new-tpl-items" class="textarea" required placeholder="Scrivi una voce per riga..."></textarea>
+              </div>
+              <button type="submit" class="btn btn-secondary btn-sm" style="justify-self:start;">Salva modello</button>
+            </form>
+          </details>
+        </div>
+      `,
+      footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Chiudi</button>`,
+      onMount(dialog) {
+        dialog.querySelectorAll('[data-apply-tpl]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              const catId = dialog.querySelector('#tpl-apply-cat')?.value || 'cat-personal';
+              const dueDate = dialog.querySelector('#tpl-apply-date')?.value || '';
+              const created = await plannerService.applyChecklistTemplate(btn.dataset.applyTpl, {
+                categoryId: catId,
+                dueDate
+              });
+              closeModal();
+              showToast(`Aggiunte ${created.length} attività dal modello!`);
+            } catch (err) {
+              showToast(err.message || 'Errore applicazione modello.', 'error');
+            }
+          });
+        });
+
+        dialog.querySelectorAll('[data-del-tpl]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            plannerService.deleteCustomChecklistTemplate(btn.dataset.delTpl);
+            showToast('Modello eliminato.');
+            renderModal();
+          });
+        });
+
+        dialog.querySelector('#new-tpl-form')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          try {
+            plannerService.saveCustomChecklistTemplate(
+              dialog.querySelector('#new-tpl-name').value,
+              dialog.querySelector('#new-tpl-items').value
+            );
+            showToast('Nuovo modello checklist salvato!');
+            renderModal();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      }
+    });
+  };
+
+  renderModal();
 }

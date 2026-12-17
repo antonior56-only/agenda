@@ -147,6 +147,146 @@ export function openEventInGoogleCalendar(ev) {
   return url;
 }
 
+function unescapeICS(text) {
+  return String(text || '')
+    .replace(/\\n/gi, '\n')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+function parseICSDateValue(rawVal) {
+  const val = String(rawVal || '').trim();
+  const dtMatch = val.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/i);
+  if (dtMatch) {
+    const [, y, m, d, hh, mm, ss = '00', isUtc] = dtMatch;
+    if (isUtc) {
+      const localDt = new Date(Date.UTC(+y, +m - 1, +d, +hh, +mm, +ss));
+      const ly = localDt.getFullYear();
+      const lm = String(localDt.getMonth() + 1).padStart(2, '0');
+      const ld = String(localDt.getDate()).padStart(2, '0');
+      const lhh = String(localDt.getHours()).padStart(2, '0');
+      const lmm = String(localDt.getMinutes()).padStart(2, '0');
+      return {
+        date: `${ly}-${lm}-${ld}`,
+        time: `${lhh}:${lmm}`,
+        epochMs: localDt.getTime()
+      };
+    }
+    const localDt = new Date(+y, +m - 1, +d, +hh, +mm, +ss);
+    return {
+      date: `${y}-${m}-${d}`,
+      time: `${hh}:${mm}`,
+      epochMs: localDt.getTime()
+    };
+  }
+
+  const dateOnly = val.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    return {
+      date: `${y}-${m}-${d}`,
+      time: '09:00',
+      epochMs: new Date(+y, +m - 1, +d, 9, 0, 0).getTime()
+    };
+  }
+
+  return null;
+}
+
+const ICS_FREQ_REVERSE = {
+  DAILY: 'daily',
+  WEEKLY: 'weekly',
+  MONTHLY: 'monthly',
+  YEARLY: 'yearly'
+};
+
+/**
+ * Estrae gli appuntamenti (VEVENT) da un file calendario standard .ics.
+ */
+export function parseICSContent(icsText) {
+  const unfolded = String(icsText || '').replace(/\r?\n[ \t]/g, '');
+  const lines = unfolded.split(/\r?\n/);
+  const events = [];
+  let current = null;
+  let inAlarm = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    if (line === 'BEGIN:VEVENT') {
+      current = {};
+      inAlarm = false;
+      continue;
+    }
+    if (line === 'END:VEVENT') {
+      if (current && current.title && current.start) {
+        let durationMin = 60;
+        if (current.end && current.end.epochMs > current.start.epochMs) {
+          durationMin = Math.max(
+            5,
+            Math.min(1440, Math.round((current.end.epochMs - current.start.epochMs) / 60000))
+          );
+        }
+        events.push({
+          title: current.title.slice(0, 140),
+          date: current.start.date,
+          startTime: current.start.time,
+          durationMin,
+          location: (current.location || '').slice(0, 140),
+          description: current.description || '',
+          recurrence: current.recurrence || 'none',
+          recurrenceUntil: current.recurrenceUntil || ''
+        });
+      }
+      current = null;
+      inAlarm = false;
+      continue;
+    }
+
+    if (!current) continue;
+    if (line === 'BEGIN:VALARM') {
+      inAlarm = true;
+      continue;
+    }
+    if (line === 'END:VALARM') {
+      inAlarm = false;
+      continue;
+    }
+    if (inAlarm) continue;
+
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const propKey = line.slice(0, colonIdx).split(';')[0].toUpperCase();
+    const propVal = line.slice(colonIdx + 1);
+
+    if (propKey === 'SUMMARY') {
+      current.title = unescapeICS(propVal);
+    } else if (propKey === 'DTSTART') {
+      current.start = parseICSDateValue(propVal);
+    } else if (propKey === 'DTEND') {
+      current.end = parseICSDateValue(propVal);
+    } else if (propKey === 'LOCATION') {
+      current.location = unescapeICS(propVal);
+    } else if (propKey === 'DESCRIPTION') {
+      current.description = unescapeICS(propVal);
+    } else if (propKey === 'RRULE') {
+      const freqM = propVal.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/i);
+      if (freqM) {
+        current.recurrence = ICS_FREQ_REVERSE[freqM[1].toUpperCase()] || 'none';
+      }
+      const untilM = propVal.match(/UNTIL=(\d{4})(\d{2})(\d{2})/i);
+      if (untilM) {
+        current.recurrenceUntil = `${untilM[1]}-${untilM[2]}-${untilM[3]}`;
+      }
+    }
+  }
+
+  return events;
+}
+
 export function getNotificationSupportInfo() {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return { supported: false, permission: 'unsupported' };

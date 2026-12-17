@@ -1,4 +1,8 @@
-import { downloadEventICS, openEventInGoogleCalendar } from '../core/notifications.js';
+import {
+  downloadEventICS,
+  openEventInGoogleCalendar,
+  parseICSContent
+} from '../core/notifications.js';
 import { RECURRENCE_LABELS } from '../core/recurrence.js';
 import { buildEventSpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
@@ -82,6 +86,11 @@ export async function renderAgendaView(container) {
           <button type="button" class="segmented-btn ${ui.agendaMode === 'week' ? 'active' : ''}" data-mode="week">Settimana</button>
           <button type="button" class="segmented-btn ${ui.agendaMode === 'day' ? 'active' : ''}" data-mode="day">Giorno</button>
         </div>
+        <label class="btn btn-secondary btn-sm" style="cursor:pointer;" title="Importa appuntamenti da file calendario (.ics)">
+          <span>📥 Importa .ics</span>
+          <input type="file" id="agenda-import-ics" accept=".ics,text/calendar" style="display:none;">
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm" id="agenda-print-btn" title="Stampa o salva in PDF questa vista">🖨️ Stampa / PDF</button>
         <button type="button" class="btn btn-primary" id="agenda-new-btn">+ Appuntamento</button>
       </div>
     </section>
@@ -168,6 +177,35 @@ export async function renderAgendaView(container) {
 
   container.querySelector('#agenda-new-btn')?.addEventListener('click', () => {
     openEventModal({ date: ui.selectedDate });
+  });
+
+  container.querySelector('#agenda-print-btn')?.addEventListener('click', () => {
+    window.print();
+  });
+
+  container.querySelector('#agenda-import-ics')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseICSContent(text);
+      if (parsed.length === 0) {
+        showToast('Nessun appuntamento valido trovato nel file .ics selezionato.', 'warning');
+      } else {
+        for (const ev of parsed) {
+          await plannerService.saveEvent(ev);
+        }
+        showToast(
+          parsed.length === 1
+            ? `Importato 1 appuntamento: «${parsed[0].title}».`
+            : `Importati ${parsed.length} appuntamenti dal file .ics!`
+        );
+      }
+    } catch (err) {
+      showToast(err.message || 'Errore importazione file .ics.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   });
 
   container.querySelectorAll('[data-month-jump]').forEach((el) => {

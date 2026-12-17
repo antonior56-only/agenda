@@ -42,12 +42,12 @@ const GUIDE_CHAPTERS = [
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>📅 Agenda</strong> <a href="#/agenda" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Calendario in 4 viste (<strong>Anno, Mese, Settimana, Giorno</strong>). Supporta appuntamenti ricorrenti (giornalieri, settimanali, mensili, annuali), categorie colorate, note associate, promemoria locali, file sveglia <code>.ics</code> e invio diretto a <strong>Google Calendar</strong>.</p>
+          <p>Calendario in 4 viste (<strong>Anno, Mese, Settimana, Giorno</strong>). Supporta appuntamenti ricorrenti, categorie colorate, note associate, promemoria locali, file <code>.ics</code> (esportazione e <strong>importazione</strong>), <strong>Stampa / PDF</strong> e invio diretto a <strong>Google Calendar</strong>.</p>
         </div>
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>✓ Attività (To-Do)</strong> <a href="#/todo" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Organizza i compiti per orizzonte (<em>Giornaliere, Settimanali, Mensili</em>), priorità (Alta, Media, Bassa), scadenza, categoria e ricorrenza. Puoi collegare le attività a un Obiettivo per farne avanzare automaticamente la percentuale.</p>
+          <p>Organizza i compiti per orizzonte (<em>Giornaliere, Settimanali, Mensili</em>), priorità, scadenza, categoria, ricorrenza e <strong>📋 Modelli Checklist</strong> riutilizzabili (es. valigia viaggio, controlli mensili). Puoi collegare le attività a un Obiettivo.</p>
         </div>
 
         <div class="guide-mini-card">
@@ -62,7 +62,7 @@ const GUIDE_CHAPTERS = [
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>💶 Finanze Personali</strong> <a href="#/finance" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Registro privato di entrate e uscite senza collegare conti bancari. Offre categorie di spesa, spese ricorrenti, bilancio mensile e annuale, grafico di confronto tra i 12 mesi ed esportazione/importazione <strong>CSV per Excel</strong>.</p>
+          <p>Registro privato di entrate e uscite senza collegare conti bancari. Offre categorie di spesa, <strong>🎯 budget mensili con avviso soglia</strong>, spese ricorrenti, bilancio mensile e annuale, grafico a 12 mesi, <strong>Stampa / PDF</strong> ed esportazione/importazione <strong>CSV per Excel</strong>.</p>
         </div>
 
         <div class="guide-mini-card">

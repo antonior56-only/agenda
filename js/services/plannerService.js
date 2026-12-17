@@ -57,15 +57,37 @@ export const plannerService = {
     const name = String(input?.name || '').trim();
     if (!name) throw new Error('Inserisci il nome della categoria.');
     const color = isValidHexColor(input?.color) ? input.color : '#C26D4F';
+    const existing = input?.id ? await getRecordById('categories', input.id) : null;
+    const monthlyBudgetCents =
+      input?.monthlyBudgetCents !== undefined
+        ? Math.max(0, Math.round(Number(input.monthlyBudgetCents) || 0))
+        : Number(existing?.monthlyBudgetCents || 0);
 
     const saved = await upsertRecord('categories', {
       id: input.id || undefined,
       name,
       color,
-      scope: input.scope || 'all'
+      scope: input.scope || 'all',
+      monthlyBudgetCents
     });
     store.emit('data:changed', { entity: 'categories' });
     return saved;
+  },
+
+  async setCategoryBudgets(budgetsByCatId) {
+    const categories = await this.getCategories();
+    for (const cat of categories) {
+      if (!Object.prototype.hasOwnProperty.call(budgetsByCatId, cat.id)) continue;
+      const nextCents = Math.max(0, Math.round(Number(budgetsByCatId[cat.id]) || 0));
+      if (Number(cat.monthlyBudgetCents || 0) !== nextCents) {
+        await upsertRecord('categories', {
+          ...cat,
+          monthlyBudgetCents: nextCents
+        });
+      }
+    }
+    store.emit('data:changed', { entity: 'categories' });
+    return true;
   },
 
   async deleteCategory(id) {
@@ -890,18 +912,34 @@ export const plannerService = {
     }
     monthTransactions.sort((a, b) => b.date.localeCompare(a.date));
 
+    for (const [catId, cat] of categoriesMap.entries()) {
+      if (Number(cat?.monthlyBudgetCents || 0) > 0 && !catTotals.has(catId)) {
+        catTotals.set(catId, 0);
+      }
+    }
+
     const byCategory = [...catTotals.entries()]
       .map(([catId, amountCents]) => {
         const cat = categoriesMap.get(catId);
+        const monthlyBudgetCents = Number(cat?.monthlyBudgetCents || 0);
+        const budgetPct =
+          monthlyBudgetCents > 0 ? Math.round((amountCents / monthlyBudgetCents) * 100) : null;
         return {
           categoryId: catId,
           name: cat?.name || 'Altro',
           color: cat?.color || '#C26D4F',
           amountCents,
-          pct: monthExpenseCents > 0 ? Math.round((amountCents / monthExpenseCents) * 100) : 0
+          pct: monthExpenseCents > 0 ? Math.round((amountCents / monthExpenseCents) * 100) : 0,
+          monthlyBudgetCents,
+          budgetPct,
+          overBudget: monthlyBudgetCents > 0 && amountCents > monthlyBudgetCents,
+          nearBudget:
+            monthlyBudgetCents > 0 &&
+            amountCents <= monthlyBudgetCents &&
+            budgetPct >= 80
         };
       })
-      .sort((a, b) => b.amountCents - a.amountCents);
+      .sort((a, b) => b.amountCents - a.amountCents || b.monthlyBudgetCents - a.monthlyBudgetCents);
 
     const expenseDeltaPct =
       prevMonthExpenseCents > 0
@@ -1197,6 +1235,101 @@ export const plannerService = {
       markedDates,
       lastBackupAt
     };
+  },
+
+  /* ==================== MODELLI CHECKLIST RIUTILIZZABILI ==================== */
+  getChecklistTemplates() {
+    const defaults = [
+      {
+        id: 'tpl-viaggio',
+        name: '✈️ Valigia e Partenza Viaggio',
+        builtin: true,
+        items: [
+          'Controlla documenti di identità / passaporto',
+          'Prepara caricabatterie e adattatori',
+          'Prepara farmaci essenziali',
+          'Verifica biglietti, prenotazioni e check-in',
+          'Chiudi gas, finestre e controllo casa'
+        ]
+      },
+      {
+        id: 'tpl-mensile',
+        name: '🏠 Controlli Mensili Casa e Spese',
+        builtin: true,
+        items: [
+          'Verifica bollette e scadenze del mese',
+          'Controlla bilancio spese in Finanze Personali',
+          'Esporta copia di backup JSON di sicurezza',
+          'Controlla scadenze documenti importanti'
+        ]
+      },
+      {
+        id: 'tpl-settimana',
+        name: '🗓️ Pianificazione Inizio Settimana',
+        builtin: true,
+        items: [
+          'Rivedi appuntamenti della settimana in Agenda',
+          'Definisci le 3 priorità principali',
+          'Prepara lista della spesa settimanale'
+        ]
+      }
+    ];
+    try {
+      const raw = localStorage.getItem('mdp_checklist_templates_v1');
+      const custom = raw ? JSON.parse(raw) : [];
+      return Array.isArray(custom) ? [...defaults, ...custom] : defaults;
+    } catch (_) {
+      return defaults;
+    }
+  },
+
+  saveCustomChecklistTemplate(name, rawItems) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('Inserisci il nome del modello.');
+    const items = (Array.isArray(rawItems) ? rawItems : String(rawItems || '').split(/\r?\n/))
+      .map((x) => String(x || '').trim())
+      .filter(Boolean);
+    if (items.length === 0) throw new Error('Inserisci almeno una voce nella checklist.');
+
+    const existingCustom = this.getChecklistTemplates().filter((t) => !t.builtin);
+    const tpl = {
+      id: `tpl-custom-${Date.now()}`,
+      name: cleanName.slice(0, 80),
+      builtin: false,
+      items: items.slice(0, 40)
+    };
+    existingCustom.push(tpl);
+    try {
+      localStorage.setItem('mdp_checklist_templates_v1', JSON.stringify(existingCustom));
+    } catch (_) {}
+    return tpl;
+  },
+
+  deleteCustomChecklistTemplate(templateId) {
+    const existingCustom = this.getChecklistTemplates().filter(
+      (t) => !t.builtin && t.id !== templateId
+    );
+    try {
+      localStorage.setItem('mdp_checklist_templates_v1', JSON.stringify(existingCustom));
+    } catch (_) {}
+    return true;
+  },
+
+  async applyChecklistTemplate(templateId, { categoryId = 'cat-personal', horizon = 'daily', dueDate = '' } = {}) {
+    const tpl = this.getChecklistTemplates().find((t) => t.id === templateId);
+    if (!tpl) throw new Error('Modello checklist non trovato.');
+    const created = [];
+    for (const itemTitle of tpl.items) {
+      const saved = await this.saveTask({
+        title: itemTitle,
+        categoryId,
+        horizon,
+        dueDate,
+        priority: 'medium'
+      });
+      created.push(saved);
+    }
+    return created;
   },
 
   /* ==================== DASHBOARD PERSONALIZZABILE ==================== */

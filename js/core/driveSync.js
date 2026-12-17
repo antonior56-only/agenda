@@ -17,6 +17,7 @@ export const DEFAULT_GOOGLE_CLIENT_ID =
 export const SYNC_FILE_NAME = 'my-digital-planner-sync.json';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const TARGET_GITHUB_ORIGIN = 'https://antonior56-only.github.io';
+export const RESUMABLE_UPLOAD_THRESHOLD_BYTES = Math.floor(3.5 * 1024 * 1024);
 
 const LS_CLIENT_ID_KEY = 'mdp_gdrive_client_id';
 const LS_AUTOSYNC_KEY = 'mdp_gdrive_autosync';
@@ -295,11 +296,56 @@ export function createGoogleDriveTransport(accessToken) {
     },
 
     async uploadFile(existingFileId, jsonString) {
-      const boundary = '-------mdpSyncBoundary314159';
       const metadata = existingFileId
         ? { mimeType: 'application/json' }
         : { name: SYNC_FILE_NAME, mimeType: 'application/json' };
 
+      const payloadBlob = new Blob([jsonString], { type: 'application/json; charset=UTF-8' });
+
+      // Per archivi grandi (> 3.5 MB, es. con molti allegati PDF/immagini), usa Resumable Upload
+      // superando il limite di 5 MB imposto da Google Drive su uploadType=multipart.
+      if (payloadBlob.size >= RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
+        const initEndpoint = existingFileId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=resumable&fields=id,modifiedTime`
+          : `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,modifiedTime`;
+
+        const initRes = await fetch(initEndpoint, {
+          method: existingFileId ? 'PATCH' : 'POST',
+          cache: 'no-store',
+          headers: {
+            ...authHeaders,
+            'Content-Type': 'application/json; charset=UTF-8',
+            'X-Upload-Content-Type': 'application/json; charset=UTF-8',
+            'X-Upload-Content-Length': String(payloadBlob.size)
+          },
+          body: JSON.stringify(metadata)
+        });
+        assertNotUnauthorized(initRes);
+        if (!initRes.ok) {
+          throw new Error(`Errore avvio upload resumable su Google Drive (HTTP ${initRes.status}).`);
+        }
+
+        const uploadUrl = initRes.headers.get('Location');
+        if (!uploadUrl) {
+          throw new Error('Google Drive non ha restituito l’indirizzo di caricamento resumable.');
+        }
+
+        const putRes = await fetch(uploadUrl, {
+          method: 'PUT',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json; charset=UTF-8'
+          },
+          body: payloadBlob
+        });
+        assertNotUnauthorized(putRes);
+        if (!putRes.ok) {
+          throw new Error(`Errore caricamento dati su Google Drive (HTTP ${putRes.status}).`);
+        }
+        return putRes.json();
+      }
+
+      const boundary = '-------mdpSyncBoundary314159';
       const multipartBody =
         `--${boundary}\r\n` +
         `Content-Type: application/json; charset=UTF-8\r\n\r\n` +

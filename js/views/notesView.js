@@ -36,8 +36,12 @@ export async function renderNotesView(container) {
         </div>
         ${
           isDiaryTab
-            ? `<button type="button" class="btn btn-primary" id="diary-today-btn">+ Pagina di oggi</button>`
+            ? `
+              <button type="button" class="btn btn-secondary btn-sm" id="notes-print-btn" title="Stampa o salva in PDF">🖨️ Stampa / PDF</button>
+              <button type="button" class="btn btn-primary" id="diary-today-btn">+ Pagina di oggi</button>
+            `
             : `
+              <button type="button" class="btn btn-secondary btn-sm" id="notes-print-btn" title="Stampa o salva in PDF">🖨️ Stampa / PDF</button>
               <button type="button" class="btn btn-secondary" id="notes-speak-all" data-speak-id="notes-all">🔊 Ascolta note</button>
               <button type="button" class="btn btn-primary" id="notes-new-btn">+ Nuova nota</button>
             `
@@ -89,6 +93,10 @@ export async function renderNotesView(container) {
     btn.addEventListener('click', () => {
       store.setState({ notesTab: btn.dataset.ntTab });
     });
+  });
+
+  container.querySelector('#notes-print-btn')?.addEventListener('click', () => {
+    window.print();
   });
 
   container.querySelector('#notes-new-btn')?.addEventListener('click', () => {

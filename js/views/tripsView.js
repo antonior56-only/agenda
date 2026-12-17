@@ -28,6 +28,7 @@ export async function renderTripsView(container) {
           <button type="button" class="segmented-btn ${ui.tripsFilter === 'upcoming' ? 'active' : ''}" data-tr-filter="upcoming">In programma</button>
           <button type="button" class="segmented-btn ${ui.tripsFilter === 'past' ? 'active' : ''}" data-tr-filter="past">Conclusi</button>
         </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="trips-print-btn" title="Stampa o salva in PDF i viaggi">🖨️ Stampa / PDF</button>
         <button type="button" class="btn btn-primary" id="btn-new-trip">+ Nuovo viaggio</button>
       </div>
     </section>
@@ -112,6 +113,10 @@ export async function renderTripsView(container) {
           </div>`
     }
   `;
+
+  container.querySelector('#trips-print-btn')?.addEventListener('click', () => {
+    window.print();
+  });
 
   container.querySelectorAll('[data-tr-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {

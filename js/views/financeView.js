@@ -1,9 +1,14 @@
-import { formatCurrencyIT, transactionsToCSV } from '../core/csv.js';
+import {
+  centsToInputEuros,
+  eurosToCents,
+  formatCurrencyIT,
+  transactionsToCSV
+} from '../core/csv.js';
 import { RECURRENCE_LABELS } from '../core/recurrence.js';
 import { buildFinanceSummarySpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
 import { addMonths, escapeHTML, formatDateIT, todayLocalISO } from '../core/utils.js';
-import { openTransactionModal } from '../components/modal.js';
+import { closeModal, openModal, openTransactionModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { plannerService } from '../services/plannerService.js';
 
@@ -39,6 +44,7 @@ export async function renderFinanceView(container) {
         <p class="page-subtitle">Registro locale di entrate, uscite, spese ricorrenti, bilanci e confronto mensile</p>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="fin-print-btn" title="Stampa o salva in PDF il bilancio">🖨️ Stampa / PDF</button>
         <button type="button" class="btn btn-secondary btn-sm" id="fin-speak" data-speak-id="fin-summary">🔊 Ascolta bilancio</button>
         <button type="button" class="btn btn-secondary btn-sm" id="fin-export-csv">Esporta CSV</button>
         <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
@@ -105,25 +111,49 @@ export async function renderFinanceView(container) {
     <section class="finance-charts-grid">
       <article class="card">
         <div class="card-header">
-          <h2 class="card-title">Spese per Categoria (${escapeHTML(analytics.monthLabel)})</h2>
+          <h2 class="card-title">Spese e Budget per Categoria (${escapeHTML(analytics.monthLabel)})</h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="fin-edit-budgets" title="Imposta un tetto di spesa mensile per categoria">🎯 Budget</button>
         </div>
         ${
           analytics.byCategory.length === 0
-            ? `<div class="empty-state">Nessuna spesa registrata in questo mese.</div>`
+            ? `<div class="empty-state">Nessuna spesa o budget registrato in questo mese.</div>`
             : analytics.byCategory
-                .map(
-                  (item) => `
+                .map((item) => {
+                  const hasBudget = item.monthlyBudgetCents > 0;
+                  const barWidth = hasBudget ? Math.min(100, item.budgetPct) : item.pct;
+                  const barColor = item.overBudget
+                    ? 'var(--danger)'
+                    : item.nearBudget
+                      ? '#C69249'
+                      : item.color;
+                  return `
                 <div class="cat-expense-row">
-                  <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:600;">
-                    <span><span class="cat-dot" style="background:${escapeHTML(item.color)};"></span> ${escapeHTML(item.name)}</span>
-                    <span>${escapeHTML(formatCurrencyIT(item.amountCents))} (${item.pct}%)</span>
+                  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:0.86rem;font-weight:600;">
+                    <span>
+                      <span class="cat-dot" style="background:${escapeHTML(item.color)};"></span>
+                      ${escapeHTML(item.name)}
+                      ${
+                        item.overBudget
+                          ? `<span class="badge" style="margin-left:6px;background:var(--danger-soft);color:var(--danger);">⚠ Budget superato</span>`
+                          : item.nearBudget
+                            ? `<span class="badge" style="margin-left:6px;background:var(--accent-amber-soft);color:var(--text-primary);">⚠ Vicino al limite</span>`
+                            : ''
+                      }
+                    </span>
+                    <span style="${item.overBudget ? 'color:var(--danger);' : ''}">
+                      ${escapeHTML(formatCurrencyIT(item.amountCents))}${
+                        hasBudget
+                          ? ` / ${escapeHTML(formatCurrencyIT(item.monthlyBudgetCents))} (${item.budgetPct}%)`
+                          : ` (${item.pct}%)`
+                      }
+                    </span>
                   </div>
                   <div class="project-progress-bar">
-                    <div class="project-progress-fill" style="width:${item.pct}%;background:${escapeHTML(item.color)};"></div>
+                    <div class="project-progress-fill" style="width:${barWidth}%;background:${escapeHTML(barColor)};"></div>
                   </div>
                 </div>
-              `
-                )
+              `;
+                })
                 .join('')
         }
       </article>
@@ -207,6 +237,14 @@ export async function renderFinanceView(container) {
 
   container.querySelector('#fin-new-tx')?.addEventListener('click', () => {
     openTransactionModal({ date: todayLocalISO() });
+  });
+
+  container.querySelector('#fin-print-btn')?.addEventListener('click', () => {
+    window.print();
+  });
+
+  container.querySelector('#fin-edit-budgets')?.addEventListener('click', () => {
+    openCategoryBudgetsModal(categories);
   });
 
   container.querySelector('#fin-speak')?.addEventListener('click', () => {
@@ -294,4 +332,47 @@ function renderAnnualComparisonSVG(monthlySeries) {
       ${groups}
     </svg>
   `;
+}
+
+function openCategoryBudgetsModal(categories) {
+  openModal({
+    title: 'Budget Mensili per Categoria',
+    bodyHTML: `
+      <form id="fin-budgets-form" class="form-grid">
+        <p style="font-size:0.87rem;color:var(--text-secondary);">
+          Imposta un tetto massimo mensile facoltativo (in Euro) per le categorie che vuoi tenere sotto controllo. Lascia vuoto o 0 per nessun limite.
+        </p>
+        ${categories
+          .map(
+            (c) => `
+          <div class="cat-row" style="gap:12px;">
+            <label for="bgt-${escapeHTML(c.id)}" style="display:inline-flex;align-items:center;gap:8px;font-weight:600;">
+              <span class="cat-dot" style="background:${escapeHTML(c.color)};"></span>
+              ${escapeHTML(c.name)}
+            </label>
+            <input id="bgt-${escapeHTML(c.id)}" data-budget-cat="${escapeHTML(c.id)}" class="input" type="text" inputmode="decimal" style="width:120px;text-align:right;" value="${c.monthlyBudgetCents > 0 ? escapeHTML(centsToInputEuros(c.monthlyBudgetCents)) : ''}" placeholder="0,00 €">
+          </div>
+        `
+          )
+          .join('')}
+      </form>
+    `,
+    footerHTML: `
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="fin-budgets-form" class="btn btn-primary">Salva budget</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#fin-budgets-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const map = {};
+        dialog.querySelectorAll('[data-budget-cat]').forEach((inp) => {
+          const raw = inp.value.trim();
+          map[inp.dataset.budgetCat] = raw ? eurosToCents(raw) : 0;
+        });
+        await plannerService.setCategoryBudgets(map);
+        closeModal();
+        showToast('Budget mensili aggiornati.');
+      });
+    }
+  });
 }

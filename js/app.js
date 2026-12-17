@@ -1,4 +1,4 @@
-import { openDatabase, requestPersistentStorage } from './core/db.js';
+import { getMeta, openDatabase, requestPersistentStorage } from './core/db.js';
 import {
   createAutoSyncController,
   getConfiguredClientId,
@@ -145,14 +145,47 @@ async function bootstrap() {
     }
   });
 
-  // Pulsante rapido sincronizzazione Google Drive + Auto-Sync
+  // Pulsante rapido sincronizzazione Google Drive + Auto-Sync + Indicatore stato
   const syncDesktopBtn = document.getElementById('btn-drive-sync-desktop') || document.getElementById('btn-drive-sync-sidebar');
   const syncMobileBtn = document.getElementById('btn-drive-sync-mobile');
-  let syncBtnState = { syncing: false, needsReconnect: false };
+  const syncStatusHint = document.getElementById('drive-sync-status-hint');
+  let syncBtnState = {
+    syncing: false,
+    needsReconnect: false,
+    pendingLocal: false,
+    lastDriveSyncAt: null
+  };
+
+  const formatShortSyncTime = (isoStr) => {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const isToday = d.toDateString() === new Date().toDateString();
+    const hm = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    if (isToday) return `alle ${hm}`;
+    return `${d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short' })} ${hm}`;
+  };
 
   const refreshSyncButtons = (status = {}) => {
     syncBtnState = { ...syncBtnState, ...status };
+    if (status.lastDriveSyncAt) {
+      syncBtnState.pendingLocal = false;
+    }
     const visible = Boolean(getConfiguredClientId());
+
+    let hintText = '';
+    if (syncBtnState.syncing) {
+      hintText = 'Sincronizzazione in corso...';
+    } else if (syncBtnState.needsReconnect) {
+      hintText = 'Sessione scaduta · clicca per ricollegare';
+    } else if (syncBtnState.pendingLocal) {
+      hintText = 'Modifiche locali in attesa di sync';
+    } else if (syncBtnState.lastDriveSyncAt) {
+      hintText = `Sincronizzato ${formatShortSyncTime(syncBtnState.lastDriveSyncAt)}`;
+    } else {
+      hintText = 'Pronto per sincronizzare';
+    }
+
     if (syncDesktopBtn) {
       syncDesktopBtn.style.display = visible ? 'inline-flex' : 'none';
       syncDesktopBtn.classList.toggle('is-syncing', Boolean(syncBtnState.syncing));
@@ -163,13 +196,17 @@ async function bootstrap() {
           ? '🔄 Ricollega Drive'
           : '🔄 Sincronizza Drive';
     }
+    if (syncStatusHint) {
+      syncStatusHint.style.display = visible ? 'block' : 'none';
+      syncStatusHint.textContent = hintText;
+      syncStatusHint.classList.toggle('is-pending', Boolean(syncBtnState.pendingLocal && !syncBtnState.syncing));
+      syncStatusHint.classList.toggle('is-warning', Boolean(syncBtnState.needsReconnect));
+    }
     if (syncMobileBtn) {
       syncMobileBtn.style.display = visible ? 'inline-flex' : 'none';
       syncMobileBtn.classList.toggle('is-syncing', Boolean(syncBtnState.syncing));
       syncMobileBtn.disabled = Boolean(syncBtnState.syncing);
-      syncMobileBtn.title = syncBtnState.needsReconnect
-        ? 'Sessione Google scaduta: tocca per ricollegare Drive'
-        : 'Sincronizza con Google Drive';
+      syncMobileBtn.title = `Google Drive: ${hintText}`;
     }
   };
 
@@ -195,7 +232,13 @@ async function bootstrap() {
   syncDesktopBtn?.addEventListener('click', runQuickDriveSync);
   syncMobileBtn?.addEventListener('click', runQuickDriveSync);
   store.on('drive:status', refreshSyncButtons);
-  store.on('data:changed', (payload) => autoSync.notifyLocalChange(payload));
+  store.on('data:changed', (payload) => {
+    const isLocalEdit = !['drive-sync', 'backup', 'restore'].includes(payload?.source);
+    if (isLocalEdit && getConfiguredClientId()) {
+      refreshSyncButtons({ pendingLocal: true });
+    }
+    autoSync.notifyLocalChange(payload);
+  });
   refreshSyncButtons();
 
   document.addEventListener('visibilitychange', () => {
@@ -213,6 +256,10 @@ async function bootstrap() {
 
   try {
     await openDatabase();
+    const initialLastSync = await getMeta('lastDriveSyncAt');
+    if (initialLastSync) {
+      refreshSyncButtons({ lastDriveSyncAt: initialLastSync });
+    }
     requestPersistentStorage();
     await initRouter();
     if (hasEverConnectedDrive() && isAutoSyncEnabled()) {
