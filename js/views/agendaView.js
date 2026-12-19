@@ -389,12 +389,12 @@ function renderMonthStage(selectedDate, todayYMD, events, categoriesMap, holiday
           return `
             <div class="month-cell ${c.inCurrentMonth ? '' : 'other-month'} ${holiday ? 'is-holiday' : ''} ${c.dateYMD === todayYMD ? 'is-today' : ''}" data-day-cell="${c.dateYMD}">
               <div class="month-cell-top">
-                <span class="${holiday ? 'holiday-day-num' : ''}">${c.dayNumber}</span>
-                ${dayEvents.length > 0 ? `<span style="font-size:0.7rem;color:var(--text-muted);">${dayEvents.length}</span>` : ''}
+                <span class="month-day-num ${holiday ? 'holiday-day-num' : ''}">${c.dayNumber}</span>
+                ${dayEvents.length > 0 ? `<span class="month-cell-count">${dayEvents.length}</span>` : ''}
               </div>
               ${
                 holiday
-                  ? `<div class="holiday-chip" title="🎉 ${escapeHTML(holiday.name)}">🎉 ${escapeHTML(holiday.name)}</div>`
+                  ? `<div class="holiday-chip" title="🎉 ${escapeHTML(holiday.name)}"><span class="chip-prefix">🎉 </span>${escapeHTML(holiday.name)}</div>`
                   : ''
               }
               ${visible
@@ -402,13 +402,13 @@ function renderMonthStage(selectedDate, todayYMD, events, categoriesMap, holiday
                   const cat = categoriesMap.get(ev.categoryId);
                   const borderColor = cat?.color || '#C26D4F';
                   return `
-                    <div class="event-chip ${ev.isCompleted ? 'done' : ''}" style="border-left-color:${escapeHTML(borderColor)};" data-open-event="${escapeHTML(ev.masterId || ev.id)}" data-occ-date="${escapeHTML(ev.date)}" title="${escapeHTML(ev.startTime)} ${escapeHTML(ev.title)}">
-                      ${ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.startTime)} ${escapeHTML(ev.title)}
+                    <div class="event-chip ${ev.isCompleted ? 'done' : ''}" style="--chip-bg:${escapeHTML(borderColor)};border-left-color:${escapeHTML(borderColor)};" data-open-event="${escapeHTML(ev.masterId || ev.id)}" data-occ-date="${escapeHTML(ev.date)}" title="${escapeHTML(ev.startTime)} ${escapeHTML(ev.title)}">
+                      <span class="chip-prefix">${ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.startTime)} </span>${escapeHTML(ev.title)}
                     </div>
                   `;
                 })
                 .join('')}
-              ${extra > 0 ? `<span style="font-size:0.7rem;color:var(--accent-primary);font-weight:600;">+${extra} altri</span>` : ''}
+              ${extra > 0 ? `<span style="font-size:0.66rem;color:var(--accent-primary);font-weight:600;padding-left:2px;">+${extra}</span>` : ''}
             </div>
           `;
         })

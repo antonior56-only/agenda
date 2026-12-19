@@ -321,6 +321,11 @@
   margin-bottom: 2px;
 }
 
+.month-cell-count {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
 .event-chip {
   max-width: 100%;
   font-size: 0.74rem;
@@ -340,22 +345,63 @@
 }
 
 @media (max-width: 700px) {
+  .month-grid {
+    margin: 0 -14px;
+    width: calc(100% + 28px);
+    border-radius: 0;
+    border-left: none;
+  }
   .month-weekday {
-    padding: 8px 2px;
-    font-size: 0.72rem;
+    padding: 7px 2px;
+    font-size: 0.74rem;
+    text-transform: lowercase;
   }
   .month-cell {
-    min-height: 70px;
-    padding: 4px 3px;
+    min-height: 82px;
+    padding: 3px 1px 4px;
     gap: 2px;
   }
   .month-cell-top {
-    font-size: 0.78rem;
+    justify-content: center;
+    font-size: 0.8rem;
+    margin-bottom: 2px;
   }
-  .event-chip,
-  .holiday-chip {
-    font-size: 0.64rem;
+  .month-cell-count {
+    display: none;
+  }
+  .month-cell.is-today {
+    background: var(--bg-surface);
+  }
+  .month-cell.is-today .month-day-num {
+    background: var(--accent-primary);
+    color: var(--text-on-accent);
+    border-radius: 999px;
+    padding: 0 7px;
+    line-height: 1.45;
+  }
+  .month-cell .chip-prefix {
+    display: none;
+  }
+  .month-cell .event-chip {
+    background: var(--chip-bg, var(--accent-primary));
+    color: #FFFFFF;
+    border-left: none;
+    border-radius: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.3;
     padding: 1px 3px;
+    text-overflow: clip;
+  }
+  .month-cell .holiday-chip {
+    background: #5B8C7B;
+    color: #FFFFFF;
+    border-radius: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.3;
+    padding: 1px 3px;
+    text-overflow: clip;
   }
 }
 
