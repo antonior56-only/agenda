@@ -4,7 +4,7 @@ import {
   formatCurrencyIT,
   transactionsToCSV
 } from '../core/csv.js';
-import { RECURRENCE_LABELS } from '../core/recurrence.js';
+import { formatRecurrenceLabel } from '../core/recurrence.js';
 import { buildFinanceSummarySpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
 import { addMonths, escapeHTML, formatDateIT, todayLocalISO } from '../core/utils.js';
@@ -197,7 +197,7 @@ export async function renderFinanceView(container) {
                           }
                           ${
                             tx.isRecurring
-                              ? `<span class="badge">🔁 ${escapeHTML(RECURRENCE_LABELS[tx.recurrence] || 'Ricorrente')}</span>`
+                              ? `<span class="badge">🔁 ${escapeHTML(formatRecurrenceLabel(tx.recurrence, tx.recurrenceInterval))}</span>`
                               : ''
                           }
                           ${trip ? `<span class="badge">✈️ ${escapeHTML(trip.title)}</span>` : ''}

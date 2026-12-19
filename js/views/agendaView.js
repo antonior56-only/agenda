@@ -3,7 +3,7 @@ import {
   openEventInGoogleCalendar,
   parseICSContent
 } from '../core/notifications.js';
-import { RECURRENCE_LABELS } from '../core/recurrence.js';
+import { formatRecurrenceLabel } from '../core/recurrence.js';
 import { buildEventSpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
 import {
@@ -475,7 +475,7 @@ function renderDayStage(dateYMD, events, categoriesMap, notesByEvent) {
                           }
                           ${
                             ev.isRecurring
-                              ? `<span class="badge">🔁 ${escapeHTML(RECURRENCE_LABELS[ev.recurrence] || 'Ricorrente')}</span>`
+                              ? `<span class="badge">🔁 ${escapeHTML(formatRecurrenceLabel(ev.recurrence, ev.recurrenceInterval))}</span>`
                               : ''
                           }
                           ${

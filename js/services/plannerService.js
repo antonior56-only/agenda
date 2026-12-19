@@ -9,7 +9,8 @@ import {
 import {
   computeNextTaskDueDate,
   expandEventsForRange,
-  isRecurringRule
+  isRecurringRule,
+  normalizeRecurrenceInterval
 } from '../core/recurrence.js';
 import {
   addDays,
@@ -159,6 +160,8 @@ export const plannerService = {
     const startTime = /^\d{2}:\d{2}$/.test(input?.startTime || '') ? input.startTime : '09:00';
     const durationMin = Math.max(5, Math.min(1440, Number(input?.durationMin) || 60));
     const recurrence = isRecurringRule(input?.recurrence) ? input.recurrence : 'none';
+    const recurrenceInterval =
+      recurrence !== 'none' ? normalizeRecurrenceInterval(input?.recurrenceInterval) : 1;
     const recurrenceUntil =
       recurrence !== 'none' && isValidYMD(input?.recurrenceUntil) ? input.recurrenceUntil : '';
     const reminderMin = Math.max(0, Number(input?.reminderMin || 0));
@@ -176,6 +179,7 @@ export const plannerService = {
       categoryId: input?.categoryId || 'cat-personal',
       projectId: input?.projectId || null,
       recurrence,
+      recurrenceInterval,
       recurrenceUntil,
       reminderMin,
       completedOccurrences: Array.isArray(input?.completedOccurrences)
@@ -272,6 +276,8 @@ export const plannerService = {
       : 'medium';
     const dueDate = input?.dueDate && isValidYMD(input.dueDate) ? input.dueDate : '';
     const recurrence = isRecurringRule(input?.recurrence) ? input.recurrence : 'none';
+    const recurrenceInterval =
+      recurrence !== 'none' ? normalizeRecurrenceInterval(input?.recurrenceInterval) : 1;
 
     let status = ['todo', 'in_progress', 'done'].includes(input?.status)
       ? input.status
@@ -296,6 +302,7 @@ export const plannerService = {
       categoryId: input?.categoryId || 'cat-personal',
       projectId: input?.projectId || null,
       recurrence,
+      recurrenceInterval,
       status,
       progressPct
     });
@@ -316,7 +323,13 @@ export const plannerService = {
 
     // Se un'attività ricorrente viene completata, genera automaticamente la prossima occorrenza
     if (nowDone && isRecurringRule(task.recurrence)) {
-      const nextDueDate = computeNextTaskDueDate(task.dueDate, task.recurrence, todayLocalISO());
+      const interval = normalizeRecurrenceInterval(task.recurrenceInterval);
+      const nextDueDate = computeNextTaskDueDate(
+        task.dueDate,
+        task.recurrence,
+        todayLocalISO(),
+        interval
+      );
       const allPending = (await getAllRecords('tasks')).filter((t) => t.status !== 'done');
       const duplicateExists = allPending.some(
         (t) =>
@@ -335,6 +348,7 @@ export const plannerService = {
           categoryId: task.categoryId || 'cat-personal',
           projectId: task.projectId || null,
           recurrence: task.recurrence,
+          recurrenceInterval: interval,
           status: 'todo',
           progressPct: 0
         });
@@ -770,6 +784,8 @@ export const plannerService = {
     }
 
     const recurrence = isRecurringRule(input?.recurrence) ? input.recurrence : 'none';
+    const recurrenceInterval =
+      recurrence !== 'none' ? normalizeRecurrenceInterval(input?.recurrenceInterval) : 1;
     const recurrenceUntil =
       recurrence !== 'none' && isValidYMD(input?.recurrenceUntil) ? input.recurrenceUntil : '';
 
@@ -781,6 +797,7 @@ export const plannerService = {
       categoryId: input?.categoryId || 'cat-personal',
       description: String(input?.description || '').trim(),
       recurrence,
+      recurrenceInterval,
       recurrenceUntil,
       tripId: input?.tripId || null
     });

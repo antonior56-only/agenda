@@ -4,7 +4,10 @@ import {
   openEventInGoogleCalendar,
   REMINDER_OPTIONS
 } from '../core/notifications.js';
-import { RECURRENCE_LABELS } from '../core/recurrence.js';
+import {
+  normalizeRecurrenceInterval,
+  RECURRENCE_LABELS
+} from '../core/recurrence.js';
 import {
   bindVoiceFieldControls,
   renderVoiceFieldControls,
@@ -280,6 +283,7 @@ export async function openEventModal(initial = {}) {
     categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
     projectId: src.projectId || '',
     recurrence: src.recurrence || 'none',
+    recurrenceInterval: normalizeRecurrenceInterval(src.recurrenceInterval),
     recurrenceUntil: src.recurrenceUntil || '',
     reminderMin: Number(src.reminderMin ?? 0),
     isCompleted: Boolean(src.isCompleted)
@@ -331,14 +335,19 @@ export async function openEventModal(initial = {}) {
         <div class="form-row-2">
           <div class="form-field">
             <label for="ev-recurrence">Ricorrenza</label>
-            <select id="ev-recurrence" class="select">
-              ${Object.entries(RECURRENCE_LABELS)
-                .map(
-                  ([k, label]) =>
-                    `<option value="${k}" ${k === ev.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
-                )
-                .join('')}
-            </select>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="ev-recurrence" class="select" style="flex:1;">
+                <option value="none" ${ev.recurrence === 'none' ? 'selected' : ''}>Nessuna</option>
+                <option value="daily" ${ev.recurrence === 'daily' ? 'selected' : ''}>Giorni</option>
+                <option value="weekly" ${ev.recurrence === 'weekly' ? 'selected' : ''}>Settimane</option>
+                <option value="monthly" ${ev.recurrence === 'monthly' ? 'selected' : ''}>Mesi</option>
+                <option value="yearly" ${ev.recurrence === 'yearly' ? 'selected' : ''}>Anni</option>
+              </select>
+              <div id="ev-rec-interval-wrap" style="display:${ev.recurrence !== 'none' ? 'flex' : 'none'};align-items:center;gap:6px;flex-shrink:0;">
+                <span style="font-size:0.84rem;color:var(--text-secondary);">ogni</span>
+                <input id="ev-recurrence-interval" class="input" type="number" min="1" max="99" step="1" value="${ev.recurrenceInterval}" style="width:66px;text-align:center;" aria-label="Ogni quanti periodi">
+              </div>
+            </div>
           </div>
           <div class="form-field">
             <label for="ev-until">Fine ricorrenza (opzionale)</label>
@@ -432,6 +441,12 @@ export async function openEventModal(initial = {}) {
       <button type="submit" form="event-form" class="btn btn-primary">Salva appuntamento</button>
     `,
     onMount(dialog) {
+      const evRecSelect = dialog.querySelector('#ev-recurrence');
+      const evRecWrap = dialog.querySelector('#ev-rec-interval-wrap');
+      evRecSelect?.addEventListener('change', () => {
+        if (evRecWrap) evRecWrap.style.display = evRecSelect.value !== 'none' ? 'flex' : 'none';
+      });
+
       dialog.querySelector('#event-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
@@ -444,6 +459,7 @@ export async function openEventModal(initial = {}) {
             categoryId: dialog.querySelector('#ev-category').value,
             projectId: dialog.querySelector('#ev-project').value || null,
             recurrence: dialog.querySelector('#ev-recurrence').value,
+            recurrenceInterval: Number(dialog.querySelector('#ev-recurrence-interval')?.value || 1),
             recurrenceUntil: dialog.querySelector('#ev-until').value,
             reminderMin: Number(dialog.querySelector('#ev-reminder').value),
             location: dialog.querySelector('#ev-location').value,
@@ -472,6 +488,7 @@ export async function openEventModal(initial = {}) {
           location: dialog.querySelector('#ev-location').value,
           description: dialog.querySelector('#ev-desc').value,
           recurrence: dialog.querySelector('#ev-recurrence').value,
+          recurrenceInterval: Number(dialog.querySelector('#ev-recurrence-interval')?.value || 1),
           recurrenceUntil: dialog.querySelector('#ev-until').value
         });
       });
@@ -573,14 +590,19 @@ export async function openTaskModal(initial = {}) {
           </div>
           <div class="form-field">
             <label for="tk-recurrence">Attività ricorrente</label>
-            <select id="tk-recurrence" class="select">
-              ${Object.entries(RECURRENCE_LABELS)
-                .map(
-                  ([k, label]) =>
-                    `<option value="${k}" ${k === task.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
-                )
-                .join('')}
-            </select>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="tk-recurrence" class="select" style="flex:1;">
+                <option value="none" ${task.recurrence === 'none' ? 'selected' : ''}>Nessuna</option>
+                <option value="daily" ${task.recurrence === 'daily' ? 'selected' : ''}>Giorni</option>
+                <option value="weekly" ${task.recurrence === 'weekly' ? 'selected' : ''}>Settimane</option>
+                <option value="monthly" ${task.recurrence === 'monthly' ? 'selected' : ''}>Mesi</option>
+                <option value="yearly" ${task.recurrence === 'yearly' ? 'selected' : ''}>Anni</option>
+              </select>
+              <div id="tk-rec-interval-wrap" style="display:${task.recurrence !== 'none' ? 'flex' : 'none'};align-items:center;gap:6px;flex-shrink:0;">
+                <span style="font-size:0.84rem;color:var(--text-secondary);">ogni</span>
+                <input id="tk-recurrence-interval" class="input" type="number" min="1" max="99" step="1" value="${normalizeRecurrenceInterval(initial.recurrenceInterval)}" style="width:66px;text-align:center;" aria-label="Ogni quanti periodi">
+              </div>
+            </div>
           </div>
         </div>
 
@@ -661,6 +683,12 @@ export async function openTaskModal(initial = {}) {
         }
       });
 
+      const tkRecSelect = dialog.querySelector('#tk-recurrence');
+      const tkRecWrap = dialog.querySelector('#tk-rec-interval-wrap');
+      tkRecSelect?.addEventListener('change', () => {
+        if (tkRecWrap) tkRecWrap.style.display = tkRecSelect.value !== 'none' ? 'flex' : 'none';
+      });
+
       dialog.querySelector('#task-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
@@ -671,6 +699,7 @@ export async function openTaskModal(initial = {}) {
             priority: dialog.querySelector('#tk-priority').value,
             dueDate: dialog.querySelector('#tk-due').value,
             recurrence: dialog.querySelector('#tk-recurrence').value,
+            recurrenceInterval: Number(dialog.querySelector('#tk-recurrence-interval')?.value || 1),
             categoryId: dialog.querySelector('#tk-category').value,
             projectId: dialog.querySelector('#tk-project').value || null,
             status: statusEl.value,
@@ -1217,6 +1246,7 @@ export async function openTransactionModal(initial = {}) {
     categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
     description: src.description || '',
     recurrence: src.recurrence || 'none',
+    recurrenceInterval: normalizeRecurrenceInterval(src.recurrenceInterval),
     recurrenceUntil: src.recurrenceUntil || '',
     tripId: src.tripId || ''
   };
@@ -1269,14 +1299,19 @@ export async function openTransactionModal(initial = {}) {
         <div class="form-row-2">
           <div class="form-field">
             <label for="tx-recurrence">Movimento ricorrente</label>
-            <select id="tx-recurrence" class="select">
-              ${Object.entries(RECURRENCE_LABELS)
-                .map(
-                  ([k, label]) =>
-                    `<option value="${k}" ${k === tx.recurrence ? 'selected' : ''}>${escapeHTML(label)}</option>`
-                )
-                .join('')}
-            </select>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="tx-recurrence" class="select" style="flex:1;">
+                <option value="none" ${tx.recurrence === 'none' ? 'selected' : ''}>Nessuna</option>
+                <option value="daily" ${tx.recurrence === 'daily' ? 'selected' : ''}>Giorni</option>
+                <option value="weekly" ${tx.recurrence === 'weekly' ? 'selected' : ''}>Settimane</option>
+                <option value="monthly" ${tx.recurrence === 'monthly' ? 'selected' : ''}>Mesi</option>
+                <option value="yearly" ${tx.recurrence === 'yearly' ? 'selected' : ''}>Anni</option>
+              </select>
+              <div id="tx-rec-interval-wrap" style="display:${tx.recurrence !== 'none' ? 'flex' : 'none'};align-items:center;gap:6px;flex-shrink:0;">
+                <span style="font-size:0.84rem;color:var(--text-secondary);">ogni</span>
+                <input id="tx-recurrence-interval" class="input" type="number" min="1" max="99" step="1" value="${normalizeRecurrenceInterval(src.recurrenceInterval)}" style="width:66px;text-align:center;" aria-label="Ogni quanti periodi">
+              </div>
+            </div>
           </div>
           <div class="form-field">
             <label for="tx-until">Fine ricorrenza (opzionale)</label>
@@ -1304,6 +1339,12 @@ export async function openTransactionModal(initial = {}) {
       <button type="submit" form="tx-form" class="btn btn-primary">Salva movimento</button>
     `,
     onMount(dialog) {
+      const txRecSelect = dialog.querySelector('#tx-recurrence');
+      const txRecWrap = dialog.querySelector('#tx-rec-interval-wrap');
+      txRecSelect?.addEventListener('change', () => {
+        if (txRecWrap) txRecWrap.style.display = txRecSelect.value !== 'none' ? 'flex' : 'none';
+      });
+
       dialog.querySelector('#tx-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
@@ -1315,6 +1356,7 @@ export async function openTransactionModal(initial = {}) {
             categoryId: dialog.querySelector('#tx-category').value,
             description: dialog.querySelector('#tx-desc').value,
             recurrence: dialog.querySelector('#tx-recurrence').value,
+            recurrenceInterval: Number(dialog.querySelector('#tx-recurrence-interval')?.value || 1),
             recurrenceUntil: dialog.querySelector('#tx-until').value,
             tripId: dialog.querySelector('#tx-trip').value || null
           });

@@ -1,4 +1,4 @@
-import { isRecurringRule, RECURRENCE_LABELS } from '../core/recurrence.js';
+import { formatRecurrenceLabel, isRecurringRule } from '../core/recurrence.js';
 import { buildTaskSpeechText, speakText } from '../core/speech.js';
 import { store } from '../core/store.js';
 import { escapeHTML, formatDateIT, todayLocalISO } from '../core/utils.js';
@@ -118,7 +118,7 @@ export async function renderTodoView(container) {
                     <span class="badge">${HORIZON_LABELS[tk.horizon] || 'Giornaliera'}</span>
                     ${
                       isRecurringRule(tk.recurrence)
-                        ? `<span class="badge">🔁 ${escapeHTML(RECURRENCE_LABELS[tk.recurrence])}</span>`
+                        ? `<span class="badge">🔁 ${escapeHTML(formatRecurrenceLabel(tk.recurrence, tk.recurrenceInterval))}</span>`
                         : ''
                     }
                   </div>

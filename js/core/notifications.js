@@ -1,3 +1,4 @@
+import { normalizeRecurrenceInterval } from './recurrence.js';
 import { addDays, computeEndTime, todayLocalISO } from './utils.js';
 import { showToast } from '../components/toast.js';
 
@@ -14,6 +15,12 @@ export const REMINDER_OPTIONS = [
 ];
 
 const SESSION_NOTIFIED_KEY = 'mdp_notified_reminders_v3';
+const GCAL_FREQ_MAP = {
+  daily: 'DAILY',
+  weekly: 'WEEKLY',
+  monthly: 'MONTHLY',
+  yearly: 'YEARLY'
+};
 let watcherInterval = null;
 
 function escapeICS(text) {
@@ -44,6 +51,17 @@ export function buildICSForEvent(ev) {
   const alarmMinutes = Number(ev.reminderMin) > 0 ? Number(ev.reminderMin) : 15;
   const uid = `${ev.masterId || ev.id}-${ev.date}@mydigitalplanner.local`;
 
+  const freq = GCAL_FREQ_MAP[ev?.recurrence];
+  let rruleLine = null;
+  if (freq) {
+    const interval = normalizeRecurrenceInterval(ev?.recurrenceInterval);
+    rruleLine = `RRULE:FREQ=${freq}`;
+    if (interval > 1) rruleLine += `;INTERVAL=${interval}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ev?.recurrenceUntil || '')) {
+      rruleLine += `;UNTIL=${ev.recurrenceUntil.replace(/-/g, '')}T235959Z`;
+    }
+  }
+
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -54,6 +72,7 @@ export function buildICSForEvent(ev) {
     `DTSTAMP:${toICSLocalDateTime(todayLocalISO(), '08:00')}Z`,
     `DTSTART:${dtStart}`,
     `DTEND:${dtEnd}`,
+    rruleLine,
     `SUMMARY:${escapeICS(ev.title)}`,
     ev.location ? `LOCATION:${escapeICS(ev.location)}` : null,
     ev.description ? `DESCRIPTION:${escapeICS(ev.description)}` : null,
@@ -86,13 +105,6 @@ export function downloadEventICS(ev) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-const GCAL_FREQ_MAP = {
-  daily: 'DAILY',
-  weekly: 'WEEKLY',
-  monthly: 'MONTHLY',
-  yearly: 'YEARLY'
-};
 
 /**
  * Costruisce il link diretto precompilato per salvare un singolo evento su Google Calendar
@@ -131,7 +143,9 @@ export function buildGoogleCalendarUrl(ev) {
 
   const freq = GCAL_FREQ_MAP[ev?.recurrence];
   if (freq) {
+    const interval = normalizeRecurrenceInterval(ev?.recurrenceInterval);
     let rrule = `RRULE:FREQ=${freq}`;
+    if (interval > 1) rrule += `;INTERVAL=${interval}`;
     if (/^\d{4}-\d{2}-\d{2}$/.test(ev?.recurrenceUntil || '')) {
       rrule += `;UNTIL=${ev.recurrenceUntil.replace(/-/g, '')}T235959Z`;
     }
@@ -238,6 +252,7 @@ export function parseICSContent(icsText) {
           location: (current.location || '').slice(0, 140),
           description: current.description || '',
           recurrence: current.recurrence || 'none',
+          recurrenceInterval: normalizeRecurrenceInterval(current.recurrenceInterval),
           recurrenceUntil: current.recurrenceUntil || ''
         });
       }
@@ -276,6 +291,10 @@ export function parseICSContent(icsText) {
       const freqM = propVal.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/i);
       if (freqM) {
         current.recurrence = ICS_FREQ_REVERSE[freqM[1].toUpperCase()] || 'none';
+      }
+      const intervalM = propVal.match(/INTERVAL=(\d+)/i);
+      if (intervalM) {
+        current.recurrenceInterval = normalizeRecurrenceInterval(intervalM[1]);
       }
       const untilM = propVal.match(/UNTIL=(\d{4})(\d{2})(\d{2})/i);
       if (untilM) {
