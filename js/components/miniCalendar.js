@@ -1,3 +1,4 @@
+import { getItalianHolidaysMapForYears } from '../core/holidays.js';
 import { addMonths, escapeHTML, formatDateIT, getMonthCalendarCells, parseLocalDate, todayLocalISO } from '../core/utils.js';
 
 const WEEKDAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
@@ -14,6 +15,7 @@ export function mountMiniCalendar(container, { selectedDate, markedDates = new S
     const year = dt.getFullYear();
     const month = dt.getMonth();
     const cells = getMonthCalendarCells(year, month);
+    const holidaysMap = getItalianHolidaysMapForYears([year - 1, year, year + 1]);
 
     container.innerHTML = `
       <div class="mini-cal">
@@ -26,17 +28,22 @@ export function mountMiniCalendar(container, { selectedDate, markedDates = new S
           ${WEEKDAYS_IT.map((w) => `<div class="mini-cal-weekday">${w}</div>`).join('')}
           ${cells
             .map((c) => {
+              const holiday = holidaysMap.get(c.dateYMD);
               const classes = [
                 'mini-cal-day',
                 c.inCurrentMonth ? '' : 'other-month',
+                holiday ? 'is-holiday' : '',
                 c.dateYMD === todayYMD ? 'is-today' : '',
                 c.dateYMD === selectedDate ? 'is-selected' : ''
               ]
                 .filter(Boolean)
                 .join(' ');
               const hasDot = markedDates.has(c.dateYMD);
+              const fullTitle = holiday
+                ? `${formatDateIT(c.dateYMD, 'full')} · 🎉 ${holiday.name}`
+                : formatDateIT(c.dateYMD, 'full');
               return `
-                <button type="button" class="${classes}" data-cal-day="${c.dateYMD}" title="${escapeHTML(formatDateIT(c.dateYMD, 'full'))}">
+                <button type="button" class="${classes}" data-cal-day="${c.dateYMD}" title="${escapeHTML(fullTitle)}">
                   <span>${c.dayNumber}</span>
                   ${hasDot ? '<span class="mini-cal-dot" aria-hidden="true"></span>' : ''}
                 </button>

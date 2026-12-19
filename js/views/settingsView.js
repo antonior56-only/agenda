@@ -14,6 +14,11 @@ import {
   TARGET_GITHUB_ORIGIN
 } from '../core/driveSync.js';
 import {
+  getHolidayPrefs,
+  MONTHS_IT,
+  saveHolidayPrefs
+} from '../core/holidays.js';
+import {
   getAvailableItalianVoices,
   getVoicePrefs,
   isDictationSupported,
@@ -78,6 +83,7 @@ export async function renderSettingsView(container) {
   const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
   const usedKB = (storageInfo.usageBytes / 1024).toFixed(1);
   const voicePrefs = getVoicePrefs();
+  const holidayPrefs = getHolidayPrefs();
   const italianVoices = getAvailableItalianVoices();
   const ttsOk = isTTSSupported();
   const sttOk = isDictationSupported();
@@ -251,6 +257,52 @@ export async function renderSettingsView(container) {
         </div>
       </article>
 
+      <!-- Festività Italiane e Santo Patrono -->
+      <article class="card" style="grid-column: 1 / -1;">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">🇮🇹 Festività Italiane e Santo Patrono</h2>
+            <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:3px;">
+              Le 12 festività nazionali italiane (incluse Pasqua e Pasquetta) vengono calcolate automaticamente per ogni anno. Puoi aggiungere anche il Santo Patrono della tua città.
+            </p>
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:14px;cursor:pointer;font-size:0.9rem;">
+          <input type="checkbox" id="chk-holidays-enabled" ${holidayPrefs.enabled ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent-primary);">
+          <span><strong>Mostra festività italiane nel calendario</strong> (Agenda e Mini-Calendario)</span>
+        </label>
+
+        <form id="patron-form" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding-top:12px;border-top:1px solid var(--border-subtle);">
+          <div class="form-field" style="flex:1;min-width:200px;">
+            <label for="patron-name">Nome Santo Patrono (opzionale)</label>
+            <input id="patron-name" class="input" type="text" maxlength="60" value="${escapeHTML(holidayPrefs.patronName)}" placeholder="Es. San Petronio, Sant'Ambrogio, San Giovanni...">
+          </div>
+          <div class="form-field" style="width:92px;">
+            <label for="patron-day">Giorno</label>
+            <input id="patron-day" class="input" type="number" min="1" max="31" value="${holidayPrefs.patronDay > 0 ? holidayPrefs.patronDay : ''}" placeholder="1-31">
+          </div>
+          <div class="form-field" style="min-width:140px;">
+            <label for="patron-month">Mese</label>
+            <select id="patron-month" class="select">
+              <option value="0">— Mese —</option>
+              ${MONTHS_IT.map(
+                (mName, idx) =>
+                  `<option value="${idx + 1}" ${holidayPrefs.patronMonth === idx + 1 ? 'selected' : ''}>${escapeHTML(mName)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary btn-sm">Salva Patrono</button>
+            ${
+              holidayPrefs.patronName
+                ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-clear-patron">Rimuovi</button>`
+                : ''
+            }
+          </div>
+        </form>
+      </article>
+
       <!-- Voce: Dettatura e Lettura -->
       <article class="card" style="grid-column: 1 / -1;">
         <div class="card-header">
@@ -323,6 +375,40 @@ export async function renderSettingsView(container) {
       document.dispatchEvent(new CustomEvent('mdp:set-theme', { detail: next }));
       renderSettingsView(container);
     });
+  });
+
+  // Festività italiane e Santo Patrono
+  container.querySelector('#chk-holidays-enabled')?.addEventListener('change', (e) => {
+    saveHolidayPrefs({ enabled: e.target.checked });
+    showToast(
+      e.target.checked
+        ? 'Festività italiane attivate nel calendario.'
+        : 'Festività nascoste dal calendario.'
+    );
+  });
+
+  container.querySelector('#patron-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const patronName = container.querySelector('#patron-name')?.value.trim() || '';
+    const patronDay = Number(container.querySelector('#patron-day')?.value || 0);
+    const patronMonth = Number(container.querySelector('#patron-month')?.value || 0);
+    if (!patronName) {
+      showToast('Inserisci il nome del Santo Patrono (oppure usa Rimuovi).', 'warning');
+      return;
+    }
+    if (patronDay < 1 || patronDay > 31 || patronMonth < 1 || patronMonth > 12) {
+      showToast('Seleziona un giorno (1-31) e un mese validi per il Patrono.', 'warning');
+      return;
+    }
+    saveHolidayPrefs({ patronName, patronDay, patronMonth });
+    showToast(`Santo Patrono salvato: ${patronName} (${patronDay} ${MONTHS_IT[patronMonth - 1]}).`);
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-clear-patron')?.addEventListener('click', () => {
+    saveHolidayPrefs({ patronName: '', patronDay: 0, patronMonth: 0 });
+    showToast('Santo Patrono rimosso.');
+    renderSettingsView(container);
   });
 
   // Preferenze voce

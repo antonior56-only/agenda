@@ -788,3 +788,48 @@
   gap: 8px;
   color: var(--text-primary);
 }
+
+/* === FESTIVITÀ ITALIANE === */
+.holiday-badge {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.holiday-chip {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.holiday-day-num {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.month-cell.is-holiday {
+  background: color-mix(in srgb, var(--danger-soft) 35%, var(--bg-surface));
+}
+
+.week-day-card.is-holiday {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border-subtle));
+}
+
+.year-mini-day.is-holiday,
+.mini-cal-day.is-holiday {
+  color: var(--danger);
+  font-weight: 700;
+  background: var(--danger-soft);
+}
+
+.year-mini-day.is-holiday.is-today,
+.mini-cal-day.is-holiday.is-today {
+  color: var(--text-on-accent);
+  background: var(--accent-primary);
+}

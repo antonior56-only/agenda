@@ -1,3 +1,4 @@
+import { getItalianHolidaysMapForYears } from '../core/holidays.js';
 import {
   downloadEventICS,
   openEventInGoogleCalendar,
@@ -54,6 +55,11 @@ export async function renderAgendaView(container) {
   } else {
     periodLabel = formatDateIT(ui.selectedDate, 'full');
   }
+
+  const holidaysMap = getItalianHolidaysMapForYears([
+    Number(rangeStart.slice(0, 4)),
+    Number(rangeEnd.slice(0, 4))
+  ]);
 
   const [events, allNotes] = await Promise.all([
     plannerService.getEvents({
@@ -123,12 +129,12 @@ export async function renderAgendaView(container) {
     <div id="agenda-stage">
       ${
         ui.agendaMode === 'year'
-          ? renderYearStage(dtSelected.getFullYear(), todayYMD, events)
+          ? renderYearStage(dtSelected.getFullYear(), todayYMD, events, holidaysMap)
           : ui.agendaMode === 'month'
-          ? renderMonthStage(ui.selectedDate, todayYMD, events, categoriesMap)
+          ? renderMonthStage(ui.selectedDate, todayYMD, events, categoriesMap, holidaysMap)
           : ui.agendaMode === 'week'
-          ? renderWeekStage(rangeStart, todayYMD, events, categoriesMap)
-          : renderDayStage(ui.selectedDate, events, categoriesMap, notesByEvent)
+          ? renderWeekStage(rangeStart, todayYMD, events, categoriesMap, holidaysMap)
+          : renderDayStage(ui.selectedDate, events, categoriesMap, notesByEvent, holidaysMap)
       }
     </div>
   `;
@@ -322,7 +328,7 @@ export async function renderAgendaView(container) {
   });
 }
 
-function renderYearStage(year, todayYMD, events) {
+function renderYearStage(year, todayYMD, events, holidaysMap = new Map()) {
   const busyDates = new Set(events.map((e) => e.date));
   const monthsHTML = [];
 
@@ -340,15 +346,18 @@ function renderYearStage(year, todayYMD, events) {
           ${MINI_WD.map((w) => `<span style="color:var(--text-muted);font-weight:600;">${w}</span>`).join('')}
           ${cells
             .map((c) => {
+              const holiday = c.inCurrentMonth ? holidaysMap.get(c.dateYMD) : null;
               const cls = [
                 'year-mini-day',
                 c.inCurrentMonth ? '' : 'other-month',
+                holiday ? 'is-holiday' : '',
                 c.inCurrentMonth && busyDates.has(c.dateYMD) ? 'has-events' : '',
                 c.dateYMD === todayYMD ? 'is-today' : ''
               ]
                 .filter(Boolean)
                 .join(' ');
-              return `<button type="button" class="${cls}" data-day-cell="${c.dateYMD}">${c.dayNumber}</button>`;
+              const titleAttr = holiday ? ` title="🎉 ${escapeHTML(holiday.name)}"` : '';
+              return `<button type="button" class="${cls}" data-day-cell="${c.dateYMD}"${titleAttr}>${c.dayNumber}</button>`;
             })
             .join('')}
         </div>
@@ -359,7 +368,7 @@ function renderYearStage(year, todayYMD, events) {
   return `<div class="year-grid">${monthsHTML.join('')}</div>`;
 }
 
-function renderMonthStage(selectedDate, todayYMD, events, categoriesMap) {
+function renderMonthStage(selectedDate, todayYMD, events, categoriesMap, holidaysMap = new Map()) {
   const dt = parseLocalDate(selectedDate);
   const cells = getMonthCalendarCells(dt.getFullYear(), dt.getMonth());
   const byDate = new Map();
@@ -374,14 +383,20 @@ function renderMonthStage(selectedDate, todayYMD, events, categoriesMap) {
       ${cells
         .map((c) => {
           const dayEvents = byDate.get(c.dateYMD) || [];
-          const visible = dayEvents.slice(0, 3);
+          const holiday = holidaysMap.get(c.dateYMD);
+          const visible = dayEvents.slice(0, holiday ? 2 : 3);
           const extra = dayEvents.length - visible.length;
           return `
-            <div class="month-cell ${c.inCurrentMonth ? '' : 'other-month'} ${c.dateYMD === todayYMD ? 'is-today' : ''}" data-day-cell="${c.dateYMD}">
+            <div class="month-cell ${c.inCurrentMonth ? '' : 'other-month'} ${holiday ? 'is-holiday' : ''} ${c.dateYMD === todayYMD ? 'is-today' : ''}" data-day-cell="${c.dateYMD}">
               <div class="month-cell-top">
-                <span>${c.dayNumber}</span>
+                <span class="${holiday ? 'holiday-day-num' : ''}">${c.dayNumber}</span>
                 ${dayEvents.length > 0 ? `<span style="font-size:0.7rem;color:var(--text-muted);">${dayEvents.length}</span>` : ''}
               </div>
+              ${
+                holiday
+                  ? `<div class="holiday-chip" title="🎉 ${escapeHTML(holiday.name)}">🎉 ${escapeHTML(holiday.name)}</div>`
+                  : ''
+              }
               ${visible
                 .map((ev) => {
                   const cat = categoriesMap.get(ev.categoryId);
@@ -402,7 +417,7 @@ function renderMonthStage(selectedDate, todayYMD, events, categoriesMap) {
   `;
 }
 
-function renderWeekStage(weekStartYMD, todayYMD, events, categoriesMap) {
+function renderWeekStage(weekStartYMD, todayYMD, events, categoriesMap, holidaysMap = new Map()) {
   const days = [];
   for (let i = 0; i < 7; i++) days.push(addDays(weekStartYMD, i));
 
@@ -411,14 +426,20 @@ function renderWeekStage(weekStartYMD, todayYMD, events, categoriesMap) {
       ${days
         .map((dYMD) => {
           const dayEvents = events.filter((e) => e.date === dYMD);
+          const holiday = holidaysMap.get(dYMD);
           return `
-            <div class="week-day-card ${dYMD === todayYMD ? 'is-today' : ''}">
+            <div class="week-day-card ${holiday ? 'is-holiday' : ''} ${dYMD === todayYMD ? 'is-today' : ''}">
               <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border-subtle);padding-bottom:8px;">
                 <strong style="font-size:0.9rem;text-transform:capitalize;cursor:pointer;" data-day-cell="${dYMD}">
                   ${escapeHTML(formatDateIT(dYMD, 'weekdayShort'))}
                 </strong>
                 <button type="button" class="btn-icon-only" style="width:28px;height:28px;" data-add-on-date="${dYMD}" title="Aggiungi in questa data">+</button>
               </div>
+              ${
+                holiday
+                  ? `<div class="holiday-chip" title="🎉 ${escapeHTML(holiday.name)}">🎉 ${escapeHTML(holiday.name)}</div>`
+                  : ''
+              }
               ${
                 dayEvents.length === 0
                   ? `<p style="font-size:0.8rem;color:var(--text-muted);padding:8px 0;">Libero</p>`
@@ -442,11 +463,15 @@ function renderWeekStage(weekStartYMD, todayYMD, events, categoriesMap) {
   `;
 }
 
-function renderDayStage(dateYMD, events, categoriesMap, notesByEvent) {
+function renderDayStage(dateYMD, events, categoriesMap, notesByEvent, holidaysMap = new Map()) {
+  const holiday = holidaysMap.get(dateYMD);
   return `
     <article class="card">
       <div class="card-header" style="flex-wrap:wrap;">
-        <h2 class="card-title" style="text-transform:capitalize;">${escapeHTML(formatDateIT(dateYMD, 'full'))}</h2>
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h2 class="card-title" style="text-transform:capitalize;">${escapeHTML(formatDateIT(dateYMD, 'full'))}</h2>
+          ${holiday ? `<span class="badge holiday-badge">🎉 ${escapeHTML(holiday.name)}</span>` : ''}
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" id="agenda-speak-day" data-speak-id="agenda-day">🔊 Ascolta giornata</button>
           <button type="button" class="btn btn-secondary btn-sm" data-add-on-date="${dateYMD}">+ Aggiungi qui</button>

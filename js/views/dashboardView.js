@@ -1,5 +1,6 @@
 import { downloadBackupJSON } from '../core/backup.js';
 import { formatCurrencyIT } from '../core/csv.js';
+import { getHolidayForDate } from '../core/holidays.js';
 import {
   getNotificationSupportInfo,
   openEventInGoogleCalendar,
@@ -39,6 +40,7 @@ const PRIORITY_LABELS = { high: 'Alta', medium: 'Media', low: 'Bassa' };
 
 export async function renderDashboardView(container) {
   const todayYMD = todayLocalISO();
+  const todayHoliday = getHolidayForDate(todayYMD);
   const snap = await plannerService.getDashboardSnapshot(todayYMD);
   const notifInfo = getNotificationSupportInfo();
   const widgetPrefs = plannerService.getDashboardWidgetPrefs();
@@ -57,6 +59,7 @@ export async function renderDashboardView(container) {
         <h1 class="page-title">${escapeHTML(getGreetingIT(now))}</h1>
         <p class="page-subtitle" style="text-transform:capitalize;">
           ${escapeHTML(formatDateIT(todayYMD, 'full'))} · <strong id="live-clock">${escapeHTML(timeStr)}</strong>
+          ${todayHoliday ? `<span class="badge holiday-badge" style="margin-left:8px;text-transform:none;">🎉 ${escapeHTML(todayHoliday.name)}</span>` : ''}
         </p>
       </div>
       <div class="header-actions">
