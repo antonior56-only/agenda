@@ -174,6 +174,8 @@ export async function renderGuideView(container) {
           <p class="page-subtitle">Tutto quello che serve per conoscere e usare al meglio My Digital Planner su PC, Tablet e Mobile</p>
         </div>
         <div class="header-actions">
+          <a href="./assets/Manuale-My-Digital-Planner.pdf" target="_blank" rel="noopener" class="btn btn-primary btn-sm" id="guide-open-pdf" title="Apri o scarica il Manuale Completo dettagliato in formato PDF">📘 Manuale Completo (PDF)</a>
+          <a href="./assets/Manuale-My-Digital-Planner.pdf" download="Manuale-My-Digital-Planner.pdf" class="btn btn-secondary btn-sm" id="guide-download-pdf" title="Scarica il file PDF sul dispositivo">📥 Scarica PDF</a>
           <button type="button" class="btn btn-secondary btn-sm" id="guide-speak-intro" data-speak-id="guide-intro">🔊 Ascolta introduzione</button>
           <a href="#/settings" class="btn btn-ghost btn-sm">⚙️ Backup e Opzioni</a>
         </div>

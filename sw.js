@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdp-shell-v22';
+const CACHE_NAME = 'mdp-shell-v23';
 
 const APP_SHELL_FILES = [
   './',
@@ -8,6 +8,7 @@ const APP_SHELL_FILES = [
   './assets/icons/icon.svg',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
+  './assets/Manuale-My-Digital-Planner.pdf',
   './css/variables.css',
   './css/base.css',
   './css/components.css',
