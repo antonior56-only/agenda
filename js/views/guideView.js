@@ -16,11 +16,12 @@ const GUIDE_CHAPTERS = [
       <p><strong>My Digital Planner</strong> è un’agenda digitale completa, privata e gratuita, progettata per funzionare sia <strong>online che offline</strong> senza abbonamenti né account obbligatori.</p>
       <ul class="guide-list">
         <li><strong>Privacy totale (Local-First):</strong> tutti i tuoi appuntamenti, note, spese e documenti vengono salvati direttamente nella memoria del tuo dispositivo. Nessun server esterno legge i tuoi dati.</li>
-        <li><strong>Installabile come vera App (PWA):</strong>
+        <li><strong>Installabile come vera App (PWA) e sempre aggiornata:</strong>
           <ul>
             <li><strong>Su PC (Windows, macOS, Linux con Chrome o Edge):</strong> clicca <em>«📲 Installa App»</em> nel menu laterale (o l’icona di installazione nella barra indirizzi).</li>
-            <li><strong>Su Android (Chrome / Edge):</strong> apri il menu del browser (⋮) e tocca <em>«Installa app»</em> o <em>«Aggiungi a schermata Home»</em>.</li>
-            <li><strong>Su iPhone e iPad (Safari):</strong> tocca il pulsante <em>Condividi</em> e scegli <em>«Aggiungi alla schermata Home»</em>.</li>
+            <li><strong>Su Android (Chrome / Edge):</strong> tocca l’icona <strong>📲</strong> in alto a destra oppure apri il menu del browser (⋮) e tocca <em>«Installa app»</em>.</li>
+            <li><strong>Su iPhone e iPad (Safari):</strong> tocca <strong>📲</strong> in alto oppure il pulsante <em>Condividi</em> e scegli <em>«Aggiungi alla schermata Home»</em>.</li>
+            <li><strong>Aggiornamenti automatici con avviso:</strong> quando viene pubblicata una nuova versione compare in basso il messaggio <em>«✨ Nuova versione disponibile! — Aggiorna ora»</em>: cliccando aggiorni l’app in 1 secondo senza perdere mai ciò che stai scrivendo.</li>
           </ul>
         </li>
         <li><strong>Pulsante «+ Nuovo elemento» e Ricerca Globale:</strong> usa il pulsante in alto a sinistra (o il <strong>+</strong> in basso su smartphone) per inserire rapidamente qualsiasi cosa; usa <strong>🔍 Cerca ovunque</strong> (oppure <code>Ctrl + K</code> su PC) per trovare all’istante appuntamenti, note, attività, spese, viaggi o documenti.</li>
@@ -42,12 +43,12 @@ const GUIDE_CHAPTERS = [
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>📅 Agenda</strong> <a href="#/agenda" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Calendario in 4 viste (<strong>Anno, Mese, Settimana, Giorno</strong>). Supporta appuntamenti ricorrenti, categorie colorate, note associate, promemoria locali, file <code>.ics</code> (esportazione e <strong>importazione</strong>), <strong>Stampa / PDF</strong> e invio diretto a <strong>Google Calendar</strong>.</p>
+          <p>Calendario in 4 viste (<strong>Anno, Mese, Settimana, Giorno</strong>) con <strong>festività italiane automatiche</strong> (incluse Pasqua, Pasquetta e il tuo Santo Patrono). Supporta <strong>ricorrenze personalizzate</strong> (es. <em>ogni 2 settimane</em>, <em>ogni 3 mesi</em>, <em>ogni 2 anni</em>), categorie colorate, note associate, promemoria locali, import/export <code>.ics</code>, <strong>Stampa / PDF</strong> e invio diretto a <strong>Google Calendar</strong>.</p>
         </div>
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>✓ Attività (To-Do)</strong> <a href="#/todo" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Organizza i compiti per orizzonte (<em>Giornaliere, Settimanali, Mensili</em>), priorità, scadenza, categoria, ricorrenza e <strong>📋 Modelli Checklist</strong> riutilizzabili (es. valigia viaggio, controlli mensili). Puoi collegare le attività a un Obiettivo.</p>
+          <p>Organizza i compiti per orizzonte (<em>Giornaliere, Settimanali, Mensili</em>), priorità, scadenza, categoria, <strong>ricorrenza personalizzata (ogni N giorni/settimane/mesi/anni)</strong> e <strong>📋 Modelli Checklist</strong> riutilizzabili (es. valigia viaggio, controlli mensili). Puoi collegare le attività a un Obiettivo.</p>
         </div>
 
         <div class="guide-mini-card">
@@ -62,17 +63,17 @@ const GUIDE_CHAPTERS = [
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>💶 Finanze Personali</strong> <a href="#/finance" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Registro privato di entrate e uscite senza collegare conti bancari. Offre categorie di spesa, <strong>🎯 budget mensili con avviso soglia</strong>, spese ricorrenti, bilancio mensile e annuale, grafico a 12 mesi, <strong>Stampa / PDF</strong> ed esportazione/importazione <strong>CSV per Excel</strong>.</p>
+          <p>Registro privato di entrate e uscite senza collegare conti bancari. Offre categorie di spesa, <strong>🎯 budget mensili con avviso soglia</strong>, spese ricorrenti con intervallo personalizzato (es. bollette ogni 2 o 3 mesi), bilancio mensile e annuale, grafico a 12 mesi, <strong>Stampa / PDF</strong> ed esportazione/importazione <strong>CSV per Excel</strong>.</p>
         </div>
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>📖 Diario e Note</strong> <a href="#/notes" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Diviso in due schede: <strong>Note libere</strong> (organizzabili per categoria, fissabili in evidenza e collegabili a eventi o obiettivi) e <strong>Diario giornaliero</strong> (una pagina per ogni giorno con stato d’animo).</p>
+          <p>Diviso in due schede: <strong>Note libere</strong> (organizzabili per categoria, fissabili in evidenza e collegabili a eventi o obiettivi) e <strong>Diario giornaliero</strong> (una pagina per ogni giorno con stato d’animo), entrambi pronti anche per <strong>Stampa / PDF</strong>.</p>
         </div>
 
         <div class="guide-mini-card">
           <div class="guide-mini-head"><strong>✈️ Viaggi</strong> <a href="#/trips" class="btn btn-ghost btn-sm">Apri ›</a></div>
-          <p>Pianifica spostamenti e vacanze con date di partenza/ritorno, destinazioni, prenotazioni, itinerario giorno per giorno, documenti e controllo del budget di viaggio.</p>
+          <p>Pianifica spostamenti e vacanze con date di partenza/ritorno, destinazioni, prenotazioni, itinerario giorno per giorno, documenti, controllo del budget di viaggio e <strong>Stampa / PDF</strong> dell’itinerario.</p>
         </div>
 
         <div class="guide-mini-card">
@@ -121,7 +122,7 @@ const GUIDE_CHAPTERS = [
       <p>La sincronizzazione usa il <strong>tuo Google Drive personale</strong> con il permesso minimo <code>drive.file</code>: l’app può leggere e scrivere <em>solo</em> il proprio file <code>my-digital-planner-sync.json</code> e non ha alcun accesso agli altri tuoi file su Drive.</p>
       <ol class="guide-list">
         <li><strong>Prima attivazione (su ciascun dispositivo):</strong> clicca <strong>«🔄 Sincronizza Drive»</strong> nel menu laterale (o in alto su mobile, oppure in <a href="#/settings">Backup e Opzioni</a>) e accedi con il tuo account Google.</li>
-        <li><strong>Sincronizzazione automatica:</strong> dopo la prima connessione, l’app sincronizza automaticamente in background pochi secondi dopo ogni modifica, all’apertura dell’app e al ritorno online (puoi attivarla o disattivarla in qualsiasi momento in <em>Backup e Opzioni</em>).</li>
+        <li><strong>Sincronizzazione automatica e indicatore di stato:</strong> dopo la prima connessione, l’app sincronizza automaticamente in background pochi secondi dopo ogni modifica, all’apertura dell’app e al ritorno online (supportando anche archivi grandi con molti allegati). Sotto al pulsante Drive vedi sempre lo stato aggiornato (<em>«Sincronizzato alle HH:MM»</em> o <em>«Modifiche locali in attesa»</em>).</li>
         <li><strong>Cosa significa «🔄 Ricollega Drive»:</strong> per sicurezza di Google, la sessione di accesso dura circa 1 ora. Quando scade, il pulsante diventa <em>«🔄 Ricollega Drive»</em>: basta un solo clic per riattivare la sessione e allineare subito eventuali modifiche.</li>
         <li><strong>Se condividi l’app con amici o familiari:</strong> ognuno collega il <em>proprio</em> account Google Drive personale. I dati restano completamente separati e privati per ciascuna persona.</li>
       </ol>
@@ -130,14 +131,16 @@ const GUIDE_CHAPTERS = [
   {
     id: 'backup',
     icon: '🛡️',
-    title: '6. Backup Manuale, Tema, Categorie e Domande Frequenti',
-    keywords: 'backup json ripristino unisci sostituisci tema scuro chiaro categorie faq aiuto',
-    summary: 'Salvataggi di sicurezza sul dispositivo, personalizzazione grafica e risposte ai dubbi più comuni.',
+    title: '6. Festività, Backup Manuale, Tema, Categorie e FAQ',
+    keywords: 'festività pasqua pasquetta patrono santo backup json ripristino unisci sostituisci tema scuro chiaro categorie stampa pdf faq aiuto',
+    summary: 'Festività italiane e Santo Patrono, salvataggi di sicurezza, stampa PDF, personalizzazione e risposte ai dubbi più comuni.',
     bodyHTML: `
       <ul class="guide-list">
+        <li><strong>🇮🇹 Festività Italiane e Santo Patrono:</strong> tutte le 12 festività nazionali italiane (incluse Pasqua e Pasquetta) compaiono automaticamente in Agenda e Mini-Calendario per ogni anno. In <a href="#/settings"><strong>Backup e Opzioni</strong></a> puoi attivare/disattivare le festività e inserire il <strong>Santo Patrono della tua città</strong> (nome, giorno e mese) così si ripeterà automaticamente ogni anno.</li>
+        <li><strong>🖨️ Stampa e Salvataggio PDF:</strong> in <em>Agenda</em>, <em>Finanze</em>, <em>Viaggi</em> e <em>Diario/Note</em> clicca <strong>🖨️ Stampa / PDF</strong> per ottenere un foglio pulito senza menu né pulsanti, pronto da stampare o salvare in PDF.</li>
         <li><strong>Backup JSON di sicurezza:</strong> in <a href="#/settings"><strong>Backup e Opzioni</strong></a> puoi scaricare in qualunque momento un <em>Backup Completo</em> (con tutti gli allegati) o un <em>Backup Leggero</em> (solo dati testuali). Al ripristino puoi scegliere <strong>Unisci ai dati attuali</strong> (non cancella nulla) oppure <strong>Sostituisci tutto</strong>.</li>
         <li><strong>Tema Chiaro e Scuro:</strong> usa il pulsante <strong>☾ / ☀</strong> in basso a sinistra (o in alto su mobile) per passare tra il tema caldo <em>Carta Calda</em> e il tema scuro <em>Espresso</em>.</li>
-        <li><strong>Categorie personalizzate:</strong> in <em>Backup e Opzioni</em> puoi creare, rinominare o cambiare colore alle categorie usate in Agenda, Attività, Note e Archivio.</li>
+        <li><strong>Categorie personalizzate:</strong> in <em>Backup e Opzioni</em> puoi creare, rinominare o cambiare colore alle categorie usate in Agenda, Attività, Note, Finanze e Archivio.</li>
       </ul>
       <div style="margin-top:14px;padding:12px 14px;border-radius:var(--radius-md);background:var(--bg-surface-alt);border:1px solid var(--border-subtle);display:grid;gap:8px;font-size:0.87rem;">
         <strong>Domande frequenti rapide:</strong>
