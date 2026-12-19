@@ -263,7 +263,8 @@
 
 .month-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
   border-top: 1px solid var(--border-subtle);
   border-left: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -272,7 +273,7 @@
 }
 
 .month-weekday {
-  padding: 10px 6px;
+  padding: 10px 4px;
   text-align: center;
   font-size: 0.8rem;
   font-weight: 650;
@@ -280,9 +281,12 @@
   background: var(--bg-surface-alt);
   border-right: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+  overflow: hidden;
 }
 
 .month-cell {
+  min-width: 0;
   min-height: 108px;
   padding: 8px;
   border-right: 1px solid var(--border-subtle);
@@ -290,6 +294,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow: hidden;
   cursor: pointer;
   transition: background var(--transition-fast);
 }
@@ -317,6 +322,7 @@
 }
 
 .event-chip {
+  max-width: 100%;
   font-size: 0.74rem;
   padding: 2px 6px;
   border-radius: 5px;
@@ -334,19 +340,28 @@
 }
 
 @media (max-width: 700px) {
-  .month-cell {
-    min-height: 74px;
-    padding: 5px 4px;
+  .month-weekday {
+    padding: 8px 2px;
+    font-size: 0.72rem;
   }
-  .event-chip {
-    font-size: 0.68rem;
-    padding: 2px 4px;
+  .month-cell {
+    min-height: 70px;
+    padding: 4px 3px;
+    gap: 2px;
+  }
+  .month-cell-top {
+    font-size: 0.78rem;
+  }
+  .event-chip,
+  .holiday-chip {
+    font-size: 0.64rem;
+    padding: 1px 3px;
   }
 }
 
 .week-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -797,6 +812,7 @@
 }
 
 .holiday-chip {
+  max-width: 100%;
   font-size: 0.72rem;
   font-weight: 600;
   padding: 2px 6px;
