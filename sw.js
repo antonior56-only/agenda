@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdp-shell-v16';
+const CACHE_NAME = 'mdp-shell-v17';
 
 const APP_SHELL_FILES = [
   './',
@@ -53,7 +53,12 @@ self.addEventListener('install', (event) => {
       )
     )
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
