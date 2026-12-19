@@ -86,13 +86,22 @@ const GUIDE_CHAPTERS = [
   {
     id: 'gcal',
     icon: '📲',
-    title: '3. Collegare singoli eventi a Google Calendar e Notifiche',
-    keywords: 'google calendar calendario telefono mobile notifiche promemoria sveglia ics',
-    summary: 'Come inviare un appuntamento al calendario del telefono per avere notifiche affidabili anche ad app chiusa.',
+    title: '3. Google Calendar (Importare tutti i dati o inviare singoli eventi) e Notifiche',
+    keywords: 'google calendar calendario telefono mobile notifiche promemoria sveglia ics importare esportare zip trasferire',
+    summary: 'Come trasferire tutto il tuo calendario Google su My Digital Planner e come inviare singoli eventi al telefono.',
     bodyHTML: `
-      <p>I browser non possono far suonare notifiche locali quando il telefono è bloccato e l’app è chiusa. Per gli appuntamenti importanti hai due strumenti rapidissimi:</p>
+      <p><strong>Come importare tutti i tuoi appuntamenti da Google Calendar (passo-passo):</strong></p>
+      <ol class="guide-list" style="margin-bottom:14px;">
+        <li>Da PC apri <strong>calendar.google.com</strong> e accedi con il tuo account Google.</li>
+        <li>Clicca l’icona dell’ingranaggio <strong>⚙️</strong> in alto a destra → <strong>Impostazioni</strong>.</li>
+        <li>Nel menu a sinistra scegli <strong>Importa ed esporta</strong>, poi clicca il pulsante <strong>Esporta</strong>.</li>
+        <li>Google scaricherà un file compresso <code>.zip</code>: aprilo (o tasto destro → <em>Estrai tutto</em>) per estrarre il file <strong><code>.ics</code></strong> del tuo calendario.</li>
+        <li>Apri <strong>My Digital Planner → <a href="#/agenda">Agenda</a></strong>, clicca <strong>📥 Importa .ics</strong> in alto a destra e seleziona il file <code>.ics</code> appena estratto.</li>
+        <li>In pochi istanti tutti i tuoi appuntamenti (con date, orari, luoghi, note e ricorrenze) saranno caricati nell’Agenda! Se hai più calendari, ripeti il punto 5 per ogni file <code>.ics</code> (evita di importare due volte lo stesso file per non creare duplicati).</li>
+      </ol>
+      <p><strong>Come inviare singoli eventi al telefono per avere notifiche ad app chiusa:</strong></p>
       <ul class="guide-list">
-        <li><strong>Pulsante «📅 Google Calendar» (consigliato):</strong> presente su ogni appuntamento nella Dashboard, nella vista Giorno dell’Agenda e dentro la scheda di modifica dell’evento. Toccandolo si apre subito <strong>Google Calendar</strong> già compilato con titolo, data, orario, luogo, note ed eventuale ricorrenza: ti basta toccare <strong>Salva</strong> per ricevere le notifiche native del telefono.</li>
+        <li><strong>Pulsante «📅 Google Calendar» (consigliato):</strong> presente su ogni appuntamento nella Dashboard, nella vista Giorno dell’Agenda e dentro la scheda di modifica. Toccandolo si apre subito <strong>Google Calendar</strong> già compilato: basta toccare <strong>Salva</strong> per ricevere le notifiche native del telefono anche a schermo spento.</li>
         <li><strong>Pulsante «⏰ Sveglia (.ics)»:</strong> scarica un file calendario standard compatibile anche con Apple Calendar, Samsung Calendar e Outlook.</li>
         <li><strong>Promemoria in-app:</strong> mentre l’app è aperta, i promemoria impostati sugli appuntamenti mostrano un avviso visivo (e una notifica del browser se li attivi dalla Dashboard).</li>
       </ul>
