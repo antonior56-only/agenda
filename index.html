@@ -150,6 +150,7 @@
         </div>
         <div class="mobile-topbar-actions">
           <span class="status-dot online" id="connection-dot-mobile" title="Stato rete"></span>
+          <button type="button" class="btn-icon-only" id="btn-pwa-install-mobile" style="display:none;" title="Installa My Digital Planner" aria-label="Installa App">📲</button>
           <button type="button" class="btn-icon-only" id="btn-drive-sync-mobile" style="display:none;" title="Sincronizza con Google Drive" aria-label="Sincronizza Google Drive">🔄</button>
           <button type="button" class="btn-icon-only" id="btn-global-search-mobile" title="Ricerca globale" aria-label="Ricerca globale">🔍</button>
           <button type="button" class="btn-icon-only" id="btn-theme-toggle-mobile" aria-label="Cambia tema">
@@ -193,6 +194,9 @@
     </nav>
   </div>
 
+  <!-- Banner aggiornamento PWA disponibile -->
+  <div id="pwa-update-banner" class="pwa-update-banner no-print" role="status" aria-live="polite" hidden></div>
+
   <!-- Contenitore Modali e Toast -->
   <div id="modal-root" class="modal-root" aria-hidden="true"></div>
   <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
@@ -209,20 +213,6 @@
           '<a class="btn btn-primary" href="http://127.0.0.1:8765">Apri http://127.0.0.1:8765</a>' +
           '</div>';
       }
-    } else if ('serviceWorker' in navigator) {
-      var hadSWController = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker
-        .register('./sw.js', { updateViaCache: 'none' })
-        .then(function (reg) {
-          reg.update();
-        })
-        .catch(function () {});
-      navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (hadSWController && !window.__mdpSwReloaded) {
-          window.__mdpSwReloaded = true;
-          window.location.reload();
-        }
-      });
     }
   </script>
   <script type="module" src="./js/app.js"></script>

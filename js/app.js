@@ -25,13 +25,21 @@ function isStandaloneMode() {
   );
 }
 
+function isIOSDevice() {
+  return /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+}
+
 function setupPWAInstallManager() {
   const sidebarInstallBtn = document.getElementById('btn-pwa-install-sidebar');
+  const mobileInstallBtn = document.getElementById('btn-pwa-install-mobile');
 
   const syncInstallUI = () => {
-    const canPrompt = Boolean(deferredInstallPrompt) && !isStandaloneMode();
+    const canShow = !isStandaloneMode() && (Boolean(deferredInstallPrompt) || isIOSDevice());
     if (sidebarInstallBtn) {
-      sidebarInstallBtn.style.display = canPrompt ? 'inline-flex' : 'none';
+      sidebarInstallBtn.style.display = canShow ? 'inline-flex' : 'none';
+    }
+    if (mobileInstallBtn) {
+      mobileInstallBtn.style.display = canShow ? 'inline-flex' : 'none';
     }
   };
 
@@ -49,10 +57,19 @@ function setupPWAInstallManager() {
 
   const triggerInstall = async () => {
     if (!deferredInstallPrompt) {
-      showToast(
-        'Usa l’icona "Installa" nella barra degli indirizzi di Chrome/Edge (o "Aggiungi a schermata Home" su Android).',
-        'info'
-      );
+      if (isIOSDevice()) {
+        showToast(
+          'Su iPhone/iPad: tocca il pulsante Condividi in basso e scegli «Aggiungi alla schermata Home».',
+          'info',
+          6000
+        );
+      } else {
+        showToast(
+          'Usa l’icona "Installa" nella barra degli indirizzi di Chrome/Edge (o "Aggiungi a schermata Home" su Android).',
+          'info',
+          5000
+        );
+      }
       return false;
     }
     deferredInstallPrompt.prompt();
@@ -66,12 +83,89 @@ function setupPWAInstallManager() {
   };
 
   sidebarInstallBtn?.addEventListener('click', triggerInstall);
+  mobileInstallBtn?.addEventListener('click', triggerInstall);
+  syncInstallUI();
 
   window.__MDP_PWA__ = {
-    canInstall: () => Boolean(deferredInstallPrompt) && !isStandaloneMode(),
+    canInstall: () => !isStandaloneMode() && (Boolean(deferredInstallPrompt) || isIOSDevice()),
     isStandalone: isStandaloneMode,
     triggerInstall
   };
+}
+
+function setupPWAUpdateManager() {
+  if (window.location.protocol === 'file:' || !('serviceWorker' in navigator)) return;
+
+  const banner = document.getElementById('pwa-update-banner');
+  let userRequestedUpdate = false;
+  let lastCheckMs = 0;
+
+  const showUpdateBanner = (waitingWorker) => {
+    if (!banner || !waitingWorker) return;
+    banner.hidden = false;
+    banner.innerHTML = `
+      <div class="pwa-update-text">
+        <span>✨ <strong>Nuova versione disponibile!</strong> Aggiorna l'app per ricevere le ultime novità.</span>
+      </div>
+      <div class="pwa-update-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-apply-update">Aggiorna ora</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-dismiss-update">Più tardi</button>
+      </div>
+    `;
+
+    banner.querySelector('#btn-pwa-apply-update')?.addEventListener('click', (e) => {
+      userRequestedUpdate = true;
+      e.currentTarget.disabled = true;
+      e.currentTarget.textContent = 'Aggiornamento...';
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    });
+
+    banner.querySelector('#btn-pwa-dismiss-update')?.addEventListener('click', () => {
+      banner.hidden = true;
+    });
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (userRequestedUpdate && !window.__mdpSwReloaded) {
+      window.__mdpSwReloaded = true;
+      window.location.reload();
+    }
+  });
+
+  navigator.serviceWorker
+    .register('./sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        showUpdateBanner(reg.waiting);
+      }
+
+      reg.addEventListener('updatefound', () => {
+        const nextWorker = reg.installing;
+        if (!nextWorker) return;
+        nextWorker.addEventListener('statechange', () => {
+          if (nextWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            showUpdateBanner(reg.waiting || nextWorker);
+          }
+        });
+      });
+
+      const checkNow = () => {
+        lastCheckMs = Date.now();
+        reg.update().catch(() => {});
+      };
+
+      checkNow();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - lastCheckMs > 300000) {
+          checkNow();
+        }
+      });
+
+      if (window.__MDP_PWA__) {
+        window.__MDP_PWA__.checkForUpdates = checkNow;
+      }
+    })
+    .catch(() => {});
 }
 
 function applyTheme(theme) {
@@ -138,6 +232,7 @@ async function bootstrap() {
   })();
   applyTheme(savedTheme || 'light');
   setupPWAInstallManager();
+  setupPWAUpdateManager();
 
   document.addEventListener('mdp:set-theme', (e) => applyTheme(e.detail));
   document.getElementById('btn-theme-toggle')?.addEventListener('click', toggleTheme);
