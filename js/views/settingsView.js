@@ -38,7 +38,35 @@ const WARM_PALETTE = [
   '#7D8C5C'
 ];
 
+const LS_ADMIN_MODE_KEY = 'mdp_admin_mode';
+
+function syncAdminFlagFromUrl() {
+  try {
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const hashQuery = (window.location.hash || '').split('?')[1] || '';
+    const hashParams = new URLSearchParams(hashQuery);
+    const param = searchParams.get('admin') ?? hashParams.get('admin');
+    if (param === '1' || param === 'true') {
+      localStorage.setItem(LS_ADMIN_MODE_KEY, '1');
+    } else if (param === '0' || param === 'false') {
+      localStorage.setItem(LS_ADMIN_MODE_KEY, '0');
+    }
+  } catch (_) {}
+}
+
+function isAdminMode() {
+  syncAdminFlagFromUrl();
+  try {
+    const saved = localStorage.getItem(LS_ADMIN_MODE_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch (_) {}
+  const host = window.location.hostname || '';
+  return host === '127.0.0.1' || host === 'localhost';
+}
+
 export async function renderSettingsView(container) {
+  const adminMode = isAdminMode();
   const [categories, lastBackupAt, lastRestoreAt, storageInfo, driveState] = await Promise.all([
     plannerService.getCategories(),
     getMeta('lastBackupAt'),
@@ -123,7 +151,7 @@ export async function renderSettingsView(container) {
           <div>
             <h2 class="card-title">🔄 Sincronizzazione Google Drive (PC ↔ Tablet ↔ Mobile)</h2>
             <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:3px;">
-              Gratuita e privata (permesso ristretto <code>drive.file</code>: ogni utente accede esclusivamente al proprio file sul proprio Google Drive personale).
+              Gratuita e privata: ogni persona sincronizza i propri dati esclusivamente sul proprio Google Drive personale.
             </p>
           </div>
           <span class="badge" style="${driveState.configured ? 'background:var(--accent-secondary-soft);color:var(--accent-secondary);' : ''}">
@@ -139,16 +167,6 @@ export async function renderSettingsView(container) {
           </span>
         </div>
 
-        <div class="form-grid" style="margin-bottom:14px;">
-          <div class="form-field">
-            <label for="gdrive-client-id">Google OAuth Client ID (Web)</label>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;">
-              <input id="gdrive-client-id" class="input" style="flex:1;min-width:240px;" type="text" value="${escapeHTML(driveState.clientId)}" placeholder="es. 1234567890-abcdef.apps.googleusercontent.com">
-              <button type="button" class="btn btn-secondary" id="btn-save-client-id">Salva ID</button>
-            </div>
-          </div>
-        </div>
-
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;">
           <button type="button" class="btn btn-primary" id="btn-drive-sync-now" ${driveState.configured ? '' : 'disabled'}>🔄 Sincronizza ora con Google Drive</button>
           ${
@@ -161,7 +179,7 @@ export async function renderSettingsView(container) {
           </span>
         </div>
 
-        <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;cursor:pointer;font-size:0.88rem;">
+        <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:${adminMode ? '16px' : '4px'};cursor:pointer;font-size:0.88rem;">
           <input type="checkbox" id="chk-drive-autosync" ${driveState.autoSyncEnabled ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:var(--accent-primary);">
           <span>
             <strong>Attiva sincronizzazione automatica</strong>
@@ -171,22 +189,45 @@ export async function renderSettingsView(container) {
           </span>
         </label>
 
-        <details style="background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;font-size:0.86rem;line-height:1.6;">
-          <summary style="cursor:pointer;font-weight:650;">Guida rapida (2 minuti) per creare il Client ID gratuito su Google Cloud</summary>
-          <ol style="margin:10px 0 0 18px;padding:0;display:grid;gap:6px;color:var(--text-secondary);">
-            <li>Apri <strong>console.cloud.google.com</strong> → crea un progetto (es. <em>My Digital Planner</em>) → abilita <strong>Google Drive API</strong>.</li>
-            <li>In <strong>Schermata consenso OAuth</strong> scegli <em>Esterno</em>, inserisci il nome app e clicca <strong>Pubblica app</strong> (stato <em>In produzione</em>): così chiunque potrà collegare il proprio Google Drive personale senza dover aggiungere email manualmente.</li>
-            <li>In <strong>Credenziali → Crea credenziali → ID client OAuth → Applicazione Web</strong> aggiungi queste <em>Origini JavaScript autorizzate</em>:
-              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
-                <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">${escapeHTML(TARGET_GITHUB_ORIGIN)}</code>
-                <button type="button" class="btn btn-secondary btn-sm" data-copy-text="${escapeHTML(TARGET_GITHUB_ORIGIN)}">Copia URL GitHub</button>
-                <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">http://127.0.0.1:8765</code>
-                <button type="button" class="btn btn-secondary btn-sm" data-copy-text="http://127.0.0.1:8765">Copia URL Locale</button>
+        ${
+          adminMode
+            ? `
+          <div style="border-top:1px solid var(--border-subtle);padding-top:14px;margin-top:8px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+              <strong style="font-size:0.86rem;color:var(--text-secondary);">⚙️ Area Amministratore (visibile solo sul tuo dispositivo)</strong>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-exit-admin-mode">Nascondi opzioni admin</button>
+            </div>
+
+            <div class="form-grid" style="margin-bottom:14px;">
+              <div class="form-field">
+                <label for="gdrive-client-id">Google OAuth Client ID (Web)</label>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                  <input id="gdrive-client-id" class="input" style="flex:1;min-width:240px;" type="text" value="${escapeHTML(driveState.clientId)}" placeholder="es. 1234567890-abcdef.apps.googleusercontent.com">
+                  <button type="button" class="btn btn-secondary" id="btn-save-client-id">Salva ID</button>
+                </div>
               </div>
-            </li>
-            <li>Copia l'<strong>ID client</strong> generato (<code>...apps.googleusercontent.com</code>), incollalo nel campo qui sopra e clicca <strong>Salva ID</strong>.</li>
-          </ol>
-        </details>
+            </div>
+
+            <details style="background:var(--bg-surface-alt);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;font-size:0.86rem;line-height:1.6;">
+              <summary style="cursor:pointer;font-weight:650;">Guida rapida (2 minuti) per creare il Client ID gratuito su Google Cloud</summary>
+              <ol style="margin:10px 0 0 18px;padding:0;display:grid;gap:6px;color:var(--text-secondary);">
+                <li>Apri <strong>console.cloud.google.com</strong> → crea un progetto (es. <em>My Digital Planner</em>) → abilita <strong>Google Drive API</strong>.</li>
+                <li>In <strong>Schermata consenso OAuth</strong> scegli <em>Esterno</em>, inserisci il nome app e clicca <strong>Pubblica app</strong> (stato <em>In produzione</em>): così chiunque potrà collegare il proprio Google Drive personale senza dover aggiungere email manualmente.</li>
+                <li>In <strong>Credenziali → Crea credenziali → ID client OAuth → Applicazione Web</strong> aggiungi queste <em>Origini JavaScript autorizzate</em>:
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                    <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">${escapeHTML(TARGET_GITHUB_ORIGIN)}</code>
+                    <button type="button" class="btn btn-secondary btn-sm" data-copy-text="${escapeHTML(TARGET_GITHUB_ORIGIN)}">Copia URL GitHub</button>
+                    <code style="padding:3px 8px;background:var(--bg-surface);border-radius:6px;">http://127.0.0.1:8765</code>
+                    <button type="button" class="btn btn-secondary btn-sm" data-copy-text="http://127.0.0.1:8765">Copia URL Locale</button>
+                  </div>
+                </li>
+                <li>Copia l'<strong>ID client</strong> generato (<code>...apps.googleusercontent.com</code>), incollalo nel campo qui sopra e clicca <strong>Salva ID</strong>.</li>
+              </ol>
+            </details>
+          </div>
+        `
+            : ''
+        }
       </article>
 
       <!-- Installazione PWA su PC, Tablet e Mobile -->
@@ -398,6 +439,18 @@ export async function renderSettingsView(container) {
         ? 'Sincronizzazione automatica attivata.'
         : 'Sincronizzazione automatica disattivata (resta sempre disponibile il pulsante manuale).'
     );
+  });
+
+  container.querySelector('#btn-exit-admin-mode')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(LS_ADMIN_MODE_KEY, '0');
+      if (window.location.search.includes('admin=')) {
+        const cleanUrl = `${window.location.pathname}${window.location.hash || '#/settings'}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch (_) {}
+    showToast('Opzioni amministratore nascoste (stai vedendo la schermata come i tuoi amici).');
+    renderSettingsView(container);
   });
 
   container.querySelectorAll('[data-copy-text]').forEach((btn) => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdp-shell-v15';
+const CACHE_NAME = 'mdp-shell-v16';
 
 const APP_SHELL_FILES = [
   './',

@@ -116,6 +116,19 @@ function updateConnectionIndicator() {
 }
 
 async function bootstrap() {
+  // Rileva eventuale parametro ?admin=1 o ?admin=0 subito all'avvio
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const adminParam = params.get('admin');
+    if (adminParam === '1' || adminParam === 'true') {
+      localStorage.setItem('mdp_admin_mode', '1');
+      showToast('Modalità Amministratore attivata su questo dispositivo.');
+    } else if (adminParam === '0' || adminParam === 'false') {
+      localStorage.setItem('mdp_admin_mode', '0');
+      showToast('Modalità Amministratore disattivata.');
+    }
+  } catch (_) {}
+
   const savedTheme = (() => {
     try {
       return localStorage.getItem('mdp_theme');
