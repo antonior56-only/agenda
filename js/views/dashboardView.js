@@ -30,11 +30,12 @@ import {
   openModal,
   openNoteModal,
   openProjectModal,
+  openSmartAssistantModal,
   openTaskModal,
   openTransactionModal
 } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { plannerService } from '../services/plannerService.js';
+import { getEventKindMeta, plannerService } from '../services/plannerService.js';
 
 const PRIORITY_LABELS = { high: 'Alta', medium: 'Media', low: 'Bassa' };
 
@@ -87,6 +88,22 @@ export async function renderDashboardView(container) {
     `
         : ''
     }
+
+    <section class="card" style="margin-bottom:16px;padding:14px 16px;">
+      <form id="dash-smart-form" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <span style="font-size:1.15rem;" aria-hidden="true">✨</span>
+        <input
+          id="dash-smart-input"
+          class="input"
+          type="text"
+          style="flex:1 1 240px;"
+          placeholder="Scrivi o detta: es. «Domani alle 10 visita medica», «Ho speso 35€ al supermercato», «Compra latte e pane»..."
+          autocomplete="off"
+        >
+        <button type="button" class="btn btn-secondary btn-sm" id="dash-smart-voice" title="Apri Assistente rapido con microfono">🎙️ Voce</button>
+        <button type="submit" class="btn btn-primary btn-sm">Interpreta</button>
+      </form>
+    </section>
 
     <section class="stats-strip" aria-label="Riepilogo rapido">
       <a href="#/agenda" class="stat-card">
@@ -156,6 +173,26 @@ export async function renderDashboardView(container) {
           }
 
           ${
+            Array.isArray(snap.upcomingSpecialEvents) && snap.upcomingSpecialEvents.length > 0
+              ? `
+            <div style="margin-top:16px;padding:12px;border-radius:var(--radius-md);background:var(--bg-subtle, rgba(194,109,79,0.08));border:1px solid var(--border-subtle);">
+              <strong style="font-size:0.88rem;display:block;margin-bottom:6px;">⏳ Scadenze, Compleanni e Anniversari (prossimi 30 giorni)</strong>
+              <div style="font-size:0.84rem;color:var(--text-secondary);display:grid;gap:4px;">
+                ${snap.upcomingSpecialEvents
+                  .map((ev) => {
+                    const km = getEventKindMeta(ev, ev.date);
+                    return `<div style="cursor:pointer;" data-edit-event="${escapeHTML(ev.masterId || ev.id)}" data-occ-date="${escapeHTML(ev.date)}">
+                      ${km.icon} <strong>${escapeHTML(formatDateIT(ev.date, 'weekdayShort'))}</strong> — ${escapeHTML(ev.title)}${km.yearsText ? ` <span class="badge">${escapeHTML(km.yearsText)}</span>` : ''}
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+          ${
             snap.upcomingEvents.length > 0
               ? `
             <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle);">
@@ -185,6 +222,35 @@ export async function renderDashboardView(container) {
               : `<div class="item-list">
                   ${snap.pendingTasks
                     .map((tk) => renderTaskRow(tk, snap.categoriesMap, todayYMD))
+                    .join('')}
+                </div>`
+          }
+        </article>
+
+        <article class="card" style="${widgetPrefs.shopping ? '' : 'display:none;'}" data-dash-widget="shopping">
+          <div class="card-header">
+            <h2 class="card-title">🛒 Lista della Spesa (${snap.totalShoppingPending})</h2>
+            <a href="#/shopping" class="btn btn-ghost btn-sm">Apri lista ›</a>
+          </div>
+          ${
+            snap.shoppingItems.length === 0
+              ? `<div class="empty-state">Nessun prodotto da acquistare.</div>`
+              : `<div class="item-list">
+                  ${snap.shoppingItems
+                    .map((it) => {
+                      const qty = [it.quantity, it.unit].filter(Boolean).join(' ');
+                      return `
+                        <div class="list-item">
+                          <button type="button" class="check-circle" data-toggle-dash-shop="${escapeHTML(it.id)}" aria-label="Segna acquistato">✓</button>
+                          <div class="item-body">
+                            <div class="item-title-row">
+                              <span class="item-title">${escapeHTML(it.name)}</span>
+                              ${qty ? `<span class="badge">${escapeHTML(qty)}</span>` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    })
                     .join('')}
                 </div>`
           }
@@ -345,6 +411,16 @@ export async function renderDashboardView(container) {
     openDiaryModal(snap.todayDiary || { date: todayYMD });
   });
 
+  container.querySelector('#dash-smart-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = container.querySelector('#dash-smart-input')?.value || '';
+    openSmartAssistantModal(val);
+  });
+  container.querySelector('#dash-smart-voice')?.addEventListener('click', () => {
+    const val = container.querySelector('#dash-smart-input')?.value || '';
+    openSmartAssistantModal(val);
+  });
+
   container.querySelector('#dash-enable-notif')?.addEventListener('click', async () => {
     const res = await requestNotificationPermission();
     showToast(
@@ -414,6 +490,13 @@ export async function renderDashboardView(container) {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       await plannerService.toggleTaskDone(btn.dataset.toggleTask);
+    });
+  });
+
+  container.querySelectorAll('[data-toggle-dash-shop]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await plannerService.toggleShoppingItemChecked(btn.dataset.toggleDashShop);
     });
   });
 
@@ -497,6 +580,7 @@ function openDashboardCustomizeModal() {
   const widgets = [
     { key: 'agenda', label: '📅 Appuntamenti di oggi e prossimi 7 giorni' },
     { key: 'todo', label: '✓ Attività prioritarie' },
+    { key: 'shopping', label: '🛒 Lista della Spesa' },
     { key: 'projects', label: '🎯 Obiettivi in corso' },
     { key: 'calendar', label: '🗓️ Mini-calendario rapido' },
     { key: 'habits', label: '🌿 Benessere e abitudini di oggi' },
@@ -546,12 +630,14 @@ function renderEventRow(ev, categoriesMap, showDate = false) {
   const mId = ev.masterId || ev.id;
   const cat = categoriesMap.get(ev.categoryId);
   const endTime = computeEndTime(ev.startTime, ev.durationMin);
+  const km = getEventKindMeta(ev, ev.date);
   return `
     <div class="list-item ${ev.isCompleted ? 'is-done' : ''}">
       <button type="button" class="check-circle ${ev.isCompleted ? 'checked' : ''}" data-toggle-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" aria-label="Segna completato">✓</button>
       <div class="item-body" data-edit-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}">
         <div class="item-title-row">
-          <span class="item-title">${ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.title)}</span>
+          <span class="item-title">${km.id !== 'appointment' ? `${km.icon} ` : ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.title)}</span>
+          ${km.yearsText ? `<span class="badge">${escapeHTML(km.yearsText)}</span>` : ''}
           ${
             cat
               ? `<span class="badge"><span class="cat-dot" style="background:${escapeHTML(cat.color)};"></span>${escapeHTML(cat.name)}</span>`

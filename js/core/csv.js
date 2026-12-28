@@ -52,7 +52,7 @@ function escapeCSVCell(value, delimiter = ';') {
 }
 
 export function transactionsToCSV(transactions, categoriesMap = new Map(), tripsMap = new Map()) {
-  const header = ['Data', 'Tipo', 'ImportoEUR', 'Categoria', 'Descrizione', 'Ricorrenza', 'Viaggio'];
+  const header = ['Data', 'Tipo', 'ImportoEUR', 'Categoria', 'Descrizione', 'Persona', 'Ricorrenza', 'Viaggio'];
   const lines = [header.join(';')];
 
   for (const tx of transactions) {
@@ -69,6 +69,7 @@ export function transactionsToCSV(transactions, categoriesMap = new Map(), trips
         escapeCSVCell(importo),
         escapeCSVCell(catName),
         escapeCSVCell(tx.description || ''),
+        escapeCSVCell(tx.person || ''),
         escapeCSVCell(rec),
         escapeCSVCell(tripName)
       ].join(';')
@@ -145,6 +146,7 @@ export function parseTransactionsCSV(csvText) {
   const idxAmount = headers.findIndex((h) => h.includes('importo') || h.includes('amount') || h.includes('euro'));
   const idxCat = headers.findIndex((h) => h.includes('categ'));
   const idxDesc = headers.findIndex((h) => h.includes('descr') || h.includes('note'));
+  const idxPerson = headers.findIndex((h) => h.includes('person') || h === 'chi');
   const idxRec = headers.findIndex((h) => h.includes('ricorr'));
 
   if (idxDate === -1 || idxAmount === -1) {
@@ -188,6 +190,7 @@ export function parseTransactionsCSV(csvText) {
     cents = Math.abs(cents);
     const categoryName = idxCat >= 0 ? cols[idxCat] || '' : '';
     const description = idxDesc >= 0 ? cols[idxDesc] || '' : '';
+    const person = idxPerson >= 0 ? cols[idxPerson] || '' : '';
     const rawRec = idxRec >= 0 ? (cols[idxRec] || '').toLowerCase() : 'none';
     const recurrence = ['daily', 'weekly', 'monthly', 'yearly'].includes(rawRec) ? rawRec : 'none';
 
@@ -197,6 +200,7 @@ export function parseTransactionsCSV(csvText) {
       amountCents: cents,
       categoryName,
       description,
+      person,
       recurrence
     });
   }

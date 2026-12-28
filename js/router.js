@@ -8,6 +8,7 @@ import { renderHabitsView } from './views/habitsView.js';
 import { renderNotesView } from './views/notesView.js';
 import { renderProjectsView } from './views/projectsView.js';
 import { renderSettingsView } from './views/settingsView.js';
+import { renderShoppingView } from './views/shoppingView.js';
 import { renderTodoView } from './views/todoView.js';
 import { renderTripsView } from './views/tripsView.js';
 
@@ -15,6 +16,7 @@ const ROUTES = {
   dashboard: { title: 'Dashboard', render: renderDashboardView },
   agenda: { title: 'Agenda', render: renderAgendaView },
   todo: { title: 'Attività (To-Do)', render: renderTodoView },
+  shopping: { title: 'Lista della Spesa', render: renderShoppingView },
   projects: { title: 'Obiettivi e Progetti', render: renderProjectsView },
   habits: { title: 'Abitudini e Benessere', render: renderHabitsView },
   finance: { title: 'Finanze Personali', render: renderFinanceView },

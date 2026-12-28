@@ -40,6 +40,126 @@ export const DIARY_MOODS = [
   { id: 'stanco', label: '🌙 Stanco' }
 ];
 
+export const EVENT_KINDS = {
+  appointment: { id: 'appointment', label: 'Appuntamento', icon: '📅' },
+  deadline: { id: 'deadline', label: 'Scadenza', icon: '⏳' },
+  birthday: { id: 'birthday', label: 'Compleanno', icon: '🎂' },
+  anniversary: { id: 'anniversary', label: 'Anniversario', icon: '💍' }
+};
+
+export function getEventKindMeta(ev, occurrenceDate = null) {
+  const kind = EVENT_KINDS[ev?.eventKind] ? ev.eventKind : 'appointment';
+  const meta = EVENT_KINDS[kind];
+  let yearsText = '';
+  const originYear = Number(ev?.originYear || 0);
+  const targetDate = occurrenceDate || ev?.date || '';
+  if ((kind === 'birthday' || kind === 'anniversary') && originYear >= 1900 && /^\d{4}/.test(targetDate)) {
+    const occYear = Number(targetDate.slice(0, 4));
+    const diff = occYear - originYear;
+    if (diff > 0) {
+      yearsText = kind === 'birthday' ? `${diff} anni` : `${diff}° anno`;
+    }
+  }
+  return { ...meta, yearsText };
+}
+
+export const SHOPPING_CATEGORIES = [
+  'Alimentari',
+  'Frutta e Verdura',
+  'Latticini e Uova',
+  'Pane e Pasta',
+  'Carne e Pesce',
+  'Bevande',
+  'Casa e Pulizia',
+  'Igiene e Salute',
+  'Altro'
+];
+
+const IT_NUMBER_WORDS = {
+  un: 1,
+  uno: 1,
+  una: 1,
+  due: 2,
+  tre: 3,
+  quattro: 4,
+  cinque: 5,
+  sei: 6,
+  sette: 7,
+  otto: 8,
+  nove: 9,
+  dieci: 10,
+  dodici: 12,
+  mezzo: 0.5,
+  mezza: 0.5
+};
+
+/**
+ * Interpreta una stringa con uno o più prodotti separati da virgola, "e", punto e virgola o a capo.
+ * Es.: "latte, pane, pomodori e due confezioni di pasta"
+ */
+export function parseShoppingQuickInput(rawText) {
+  let cleaned = String(rawText || '')
+    .replace(/^(?:compra|comprare|aggiungi|metti|prendi|servono|serve|lista(?:\s+della)?\s+spesa)\s*:?\s*/i, '')
+    .replace(/\b(?:alla|nella|in)\s+lista(?:\s+della)?\s+spesa\b/gi, '')
+    .trim();
+
+  if (!cleaned) return [];
+
+  // Divide su virgole, punto e virgola, a capo o congiunzione " e "
+  const rawParts = cleaned
+    .split(/(?:[,;\n]+|\s+\be\b\s+)/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const unitPattern =
+    '(confezioni|confezione|pacchi|pacco|bottiglie|bottiglia|litri|litro|kg|chili|chilo|etti|etto|grammi|g|ml|scatolette|scatoletta|barattoli|barattolo|buste|busta|pezzi|pezzo|rotoli|rotolo|vasetti|vasetto|mazzi|mazzo|cassette|cassetta)';
+
+  return rawParts
+    .map((part) => {
+      let itemText = part.replace(/^[-•*]\s*/, '').trim();
+      let quantity = '';
+      let unit = '';
+      let note = '';
+
+      // Estrae nota tra parentesi es. "latte (senza lattosio)"
+      const parenMatch = itemText.match(/\(([^)]+)\)\s*$/);
+      if (parenMatch) {
+        note = parenMatch[1].trim();
+        itemText = itemText.slice(0, parenMatch.index).trim();
+      }
+
+      // Pattern: "<numero/parola> <unità> di <prodotto>" es. "due confezioni di pasta" / "500 g di pane"
+      const qtyUnitRe = new RegExp(
+        `^(\\d+(?:[.,]\\d+)?|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|mezzo|mezza)\\s*${unitPattern}\\s+(?:di\\s+)?(.+)$`,
+        'i'
+      );
+      const mUnit = itemText.match(qtyUnitRe);
+      if (mUnit) {
+        const rawQ = mUnit[1].toLowerCase();
+        quantity = String(IT_NUMBER_WORDS[rawQ] ?? rawQ.replace(',', '.'));
+        unit = mUnit[2].toLowerCase();
+        itemText = mUnit[3].trim();
+      } else {
+        // Pattern: "<numero/parola> <prodotto>" es. "2 latte" / "tre mele"
+        const qtyOnlyRe =
+          /^(\d+(?:[.,]\d+)?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici)\s+(?:x\s+)?(.+)$/i;
+        const mQty = itemText.match(qtyOnlyRe);
+        if (mQty) {
+          const rawQ = mQty[1].toLowerCase();
+          quantity = String(IT_NUMBER_WORDS[rawQ] ?? rawQ.replace(',', '.'));
+          itemText = mQty[2].trim();
+        }
+      }
+
+      itemText = itemText.replace(/^(?:del|della|dello|dei|degli|delle|il|lo|la|i|gli|le)\s+/i, '').trim();
+      if (!itemText) return null;
+
+      const name = itemText.charAt(0).toUpperCase() + itemText.slice(1);
+      return { name, quantity, unit, note };
+    })
+    .filter(Boolean);
+}
+
 export const plannerService = {
   /* ==================== CATEGORIE ==================== */
   async getCategories() {
@@ -108,6 +228,9 @@ export const plannerService = {
     if (filters.categoryId && filters.categoryId !== 'all') {
       rawList = rawList.filter((ev) => ev.categoryId === filters.categoryId);
     }
+    if (filters.eventKind && filters.eventKind !== 'all') {
+      rawList = rawList.filter((ev) => (ev.eventKind || 'appointment') === filters.eventKind);
+    }
 
     let list;
     if (filters.rawOnly) {
@@ -165,6 +288,15 @@ export const plannerService = {
     const recurrenceUntil =
       recurrence !== 'none' && isValidYMD(input?.recurrenceUntil) ? input.recurrenceUntil : '';
     const reminderMin = Math.max(0, Number(input?.reminderMin || 0));
+    const eventKind = EVENT_KINDS[input?.eventKind] ? input.eventKind : 'appointment';
+    const rawOriginYear = Number(input?.originYear);
+    const originYear =
+      (eventKind === 'birthday' || eventKind === 'anniversary') &&
+      Number.isInteger(rawOriginYear) &&
+      rawOriginYear >= 1900 &&
+      rawOriginYear <= 2100
+        ? rawOriginYear
+        : null;
 
     const existing = input?.id ? await getRecordById('events', input.id) : null;
 
@@ -174,6 +306,8 @@ export const plannerService = {
       date,
       startTime,
       durationMin,
+      eventKind,
+      originYear,
       location: String(input?.location || '').trim(),
       description: String(input?.description || '').trim(),
       categoryId: input?.categoryId || 'cat-personal',
@@ -796,6 +930,7 @@ export const plannerService = {
       date,
       categoryId: input?.categoryId || 'cat-personal',
       description: String(input?.description || '').trim(),
+      person: String(input?.person || '').trim().slice(0, 60),
       recurrence,
       recurrenceInterval,
       recurrenceUntil,
@@ -804,6 +939,16 @@ export const plannerService = {
 
     store.emit('data:changed', { entity: 'transactions', record: saved });
     return saved;
+  },
+
+  async getTransactionPeople() {
+    const rawList = await getAllRecords('transactions');
+    const set = new Set();
+    for (const tx of rawList) {
+      const p = String(tx.person || '').trim();
+      if (p) set.add(p);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'it'));
   },
 
   async deleteTransaction(id) {
@@ -831,6 +976,7 @@ export const plannerService = {
         date: row.date,
         categoryId: catId,
         description: row.description,
+        person: String(row.person || '').trim().slice(0, 60),
         recurrence: row.recurrence || 'none',
         recurrenceUntil: '',
         tripId: null
@@ -867,16 +1013,25 @@ export const plannerService = {
       this.getCategoriesMap()
     ]);
 
-    const expanded = expandEventsForRange(rawTx, scanStart, yearEnd);
+    const filteredRawTx =
+      filters.person && filters.person !== 'all'
+        ? rawTx.filter((t) => String(t.person || '').trim() === filters.person)
+        : rawTx;
+
+    const expanded = expandEventsForRange(filteredRawTx, scanStart, yearEnd);
+    const activeDayYMD = isValidYMD(filters.dayYMD) ? filters.dayYMD : todayLocalISO();
 
     let monthIncomeCents = 0;
     let monthExpenseCents = 0;
+    let dayIncomeCents = 0;
+    let dayExpenseCents = 0;
     let prevMonthIncomeCents = 0;
     let prevMonthExpenseCents = 0;
     let yearIncomeCents = 0;
     let yearExpenseCents = 0;
 
     const catTotals = new Map();
+    const personTotals = new Map();
     const monthBuckets = Array.from({ length: 12 }, (_, idx) => ({
       monthIndex: idx,
       shortLabel: new Intl.DateTimeFormat('it-IT', { month: 'short' }).format(
@@ -911,11 +1066,18 @@ export const plannerService = {
         else prevMonthExpenseCents += amt;
       }
 
+      if (tx.date === activeDayYMD) {
+        if (isInc) dayIncomeCents += amt;
+        else dayExpenseCents += amt;
+      }
+
       if (tx.date >= monthStart && tx.date <= monthEnd) {
         if (isInc) monthIncomeCents += amt;
         else {
           monthExpenseCents += amt;
           catTotals.set(tx.categoryId, (catTotals.get(tx.categoryId) || 0) + amt);
+          const pName = String(tx.person || '').trim() || 'Non specificato';
+          personTotals.set(pName, (personTotals.get(pName) || 0) + amt);
         }
         monthTransactions.push(tx);
       }
@@ -927,7 +1089,18 @@ export const plannerService = {
     if (filters.categoryId && filters.categoryId !== 'all') {
       monthTransactions = monthTransactions.filter((t) => t.categoryId === filters.categoryId);
     }
+    if (isValidYMD(filters.dayYMD)) {
+      monthTransactions = monthTransactions.filter((t) => t.date === filters.dayYMD);
+    }
     monthTransactions.sort((a, b) => b.date.localeCompare(a.date));
+
+    const byPerson = [...personTotals.entries()]
+      .map(([name, amountCents]) => ({
+        name,
+        amountCents,
+        pct: monthExpenseCents > 0 ? Math.round((amountCents / monthExpenseCents) * 100) : 0
+      }))
+      .sort((a, b) => b.amountCents - a.amountCents);
 
     for (const [catId, cat] of categoriesMap.entries()) {
       if (Number(cat?.monthlyBudgetCents || 0) > 0 && !catTotals.has(catId)) {
@@ -978,7 +1151,11 @@ export const plannerService = {
       yearIncomeCents,
       yearExpenseCents,
       yearNetCents: yearIncomeCents - yearExpenseCents,
+      activeDayYMD,
+      dayIncomeCents,
+      dayExpenseCents,
       byCategory,
+      byPerson,
       monthlySeries: monthBuckets,
       monthTransactions
     };
@@ -1173,6 +1350,194 @@ export const plannerService = {
     return true;
   },
 
+  /* ==================== LISTA DELLA SPESA ==================== */
+  async getShoppingItems(filters = {}) {
+    let list = await getAllRecords('shopping_items');
+
+    if (filters.category && filters.category !== 'all') {
+      list = list.filter((item) => (item.category || 'Alimentari') === filters.category);
+    }
+    if (filters.checked === true) {
+      list = list.filter((item) => Boolean(item.checked));
+    } else if (filters.checked === false) {
+      list = list.filter((item) => !item.checked);
+    }
+    if (filters.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        (item) =>
+          (item.name || '').toLowerCase().includes(q) ||
+          (item.note || '').toLowerCase().includes(q) ||
+          (item.category || '').toLowerCase().includes(q) ||
+          (item.addedBy || '').toLowerCase().includes(q)
+      );
+    }
+
+    return list.sort((a, b) => {
+      const aDone = a.checked ? 1 : 0;
+      const bDone = b.checked ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      const catCmp = String(a.category || 'Alimentari').localeCompare(
+        String(b.category || 'Alimentari'),
+        'it'
+      );
+      if (catCmp !== 0) return catCmp;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'it');
+    });
+  },
+
+  async getShoppingItemById(id) {
+    return getRecordById('shopping_items', id);
+  },
+
+  async saveShoppingItem(input, { silent = false } = {}) {
+    const name = String(input?.name || '').trim();
+    if (!name) throw new Error('Inserisci il nome del prodotto.');
+
+    const category = SHOPPING_CATEGORIES.includes(input?.category)
+      ? input.category
+      : 'Alimentari';
+    const checked = Boolean(input?.checked);
+
+    const saved = await upsertRecord('shopping_items', {
+      id: input.id || undefined,
+      name: name.slice(0, 120),
+      quantity: String(input?.quantity ?? '').trim().slice(0, 30),
+      unit: String(input?.unit ?? '').trim().slice(0, 30),
+      note: String(input?.note ?? '').trim().slice(0, 200),
+      category,
+      addedBy: String(input?.addedBy ?? '').trim().slice(0, 50),
+      checked,
+      checkedAt: checked ? input?.checkedAt || nowISO() : null
+    });
+
+    if (!silent) {
+      store.emit('data:changed', { entity: 'shopping_items', record: saved });
+    }
+    return saved;
+  },
+
+  async addShoppingItemsBatch(rawTextOrItems, options = {}) {
+    const parsed = Array.isArray(rawTextOrItems)
+      ? rawTextOrItems
+      : parseShoppingQuickInput(rawTextOrItems);
+
+    if (parsed.length === 0) {
+      throw new Error('Inserisci almeno un prodotto da aggiungere alla lista.');
+    }
+
+    const created = [];
+    for (const entry of parsed) {
+      if (!entry?.name || !String(entry.name).trim()) continue;
+      const saved = await this.saveShoppingItem(
+        {
+          name: entry.name,
+          quantity: entry.quantity ?? '',
+          unit: entry.unit ?? '',
+          note: entry.note ?? '',
+          category: entry.category || options.category || 'Alimentari',
+          addedBy: entry.addedBy || options.addedBy || '',
+          checked: false
+        },
+        { silent: true }
+      );
+      created.push(saved);
+    }
+
+    if (created.length > 0) {
+      store.emit('data:changed', { entity: 'shopping_items', batchCount: created.length });
+    }
+    return created;
+  },
+
+  async toggleShoppingItemChecked(id) {
+    const item = await getRecordById('shopping_items', id);
+    if (!item) return null;
+    const nextChecked = !item.checked;
+    const saved = await upsertRecord('shopping_items', {
+      ...item,
+      checked: nextChecked,
+      checkedAt: nextChecked ? nowISO() : null
+    });
+    store.emit('data:changed', { entity: 'shopping_items', record: saved });
+    return saved;
+  },
+
+  async deleteShoppingItem(id) {
+    await softDeleteRecord('shopping_items', id);
+    store.emit('data:changed', { entity: 'shopping_items', deletedId: id });
+    return true;
+  },
+
+  async archiveCheckedShoppingItems(customTitle = '') {
+    const checkedItems = await this.getShoppingItems({ checked: true });
+    if (checkedItems.length === 0) {
+      throw new Error('Non ci sono prodotti acquistati da archiviare.');
+    }
+
+    const completedAt = nowISO();
+    const title =
+      String(customTitle || '').trim() || `Spesa del ${formatDateIT(todayLocalISO())}`;
+    const itemsSnapshot = checkedItems.map((it) => ({
+      name: it.name,
+      quantity: it.quantity || '',
+      unit: it.unit || '',
+      note: it.note || '',
+      category: it.category || 'Alimentari',
+      addedBy: it.addedBy || ''
+    }));
+
+    const historyRecord = await upsertRecord('shopping_history', {
+      title,
+      completedAt,
+      totalCount: itemsSnapshot.length,
+      itemsSnapshot
+    });
+
+    for (const it of checkedItems) {
+      await softDeleteRecord('shopping_items', it.id);
+    }
+
+    store.emit('data:changed', { entity: 'shopping_items', archivedHistoryId: historyRecord.id });
+    return historyRecord;
+  },
+
+  async clearCheckedShoppingItems() {
+    const checkedItems = await this.getShoppingItems({ checked: true });
+    for (const it of checkedItems) {
+      await softDeleteRecord('shopping_items', it.id);
+    }
+    if (checkedItems.length > 0) {
+      store.emit('data:changed', { entity: 'shopping_items', clearedCount: checkedItems.length });
+    }
+    return checkedItems.length;
+  },
+
+  async getShoppingHistory() {
+    const list = await getAllRecords('shopping_history');
+    return list.sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')));
+  },
+
+  async restoreShoppingHistoryToActive(historyId) {
+    const hist = await getRecordById('shopping_history', historyId);
+    if (!hist || !Array.isArray(hist.itemsSnapshot)) {
+      throw new Error('Lista storica non trovata.');
+    }
+    const currentPending = await this.getShoppingItems({ checked: false });
+    const existingNames = new Set(currentPending.map((x) => x.name.toLowerCase()));
+    const toAdd = hist.itemsSnapshot.filter((x) => !existingNames.has(String(x.name || '').toLowerCase()));
+    if (toAdd.length === 0) {
+      return [];
+    }
+    return this.addShoppingItemsBatch(toAdd);
+  },
+
+  async deleteShoppingHistory(id) {
+    await softDeleteRecord('shopping_history', id);
+    store.emit('data:changed', { entity: 'shopping_history', deletedId: id });
+    return true;
+  },
+
   /* ==================== RIEPILOGO DASHBOARD ==================== */
   async getDashboardSnapshot(todayYMD = todayLocalISO()) {
     const horizonEnd = addDays(todayYMD, 7);
@@ -1190,7 +1555,9 @@ export const plannerService = {
       habitsAnalytics,
       financeAnalytics,
       todayDiary,
-      lastBackupAt
+      lastBackupAt,
+      pendingShopping,
+      next30Events
     ] = await Promise.all([
       this.getCategoriesMap(),
       this.getEvents({ date: todayYMD }),
@@ -1202,8 +1569,14 @@ export const plannerService = {
       this.getHabitsAnalytics(todayYMD),
       this.getFinanceAnalytics(monthStart),
       this.getDiaryEntryByDate(todayYMD),
-      getMeta('lastBackupAt')
+      getMeta('lastBackupAt'),
+      this.getShoppingItems({ checked: false }),
+      this.getEvents({ startDate: todayYMD, endDate: addDays(todayYMD, 30), includeCompleted: false })
     ]);
+
+    const upcomingSpecialEvents = next30Events
+      .filter((e) => ['deadline', 'birthday', 'anniversary'].includes(e.eventKind))
+      .slice(0, 6);
 
     const pendingTasks = allTasks.filter((t) => t.status !== 'done');
     const overdueOrTodayTasks = pendingTasks.filter(
@@ -1250,7 +1623,10 @@ export const plannerService = {
       },
       todayDiary,
       markedDates,
-      lastBackupAt
+      lastBackupAt,
+      shoppingItems: pendingShopping.slice(0, 6),
+      totalShoppingPending: pendingShopping.length,
+      upcomingSpecialEvents
     };
   },
 
@@ -1354,6 +1730,7 @@ export const plannerService = {
     const defaults = {
       agenda: true,
       todo: true,
+      shopping: true,
       projects: true,
       calendar: true,
       habits: true,
@@ -1384,7 +1761,7 @@ export const plannerService = {
     const q = String(rawQuery || '').trim().toLowerCase();
     if (!q) return [];
 
-    const [events, tasks, projects, notesAndDiary, transactions, trips, documents] =
+    const [events, tasks, projects, notesAndDiary, transactions, trips, documents, shoppingItems] =
       await Promise.all([
         this.getEvents({ rawOnly: true }),
         this.getTasks(),
@@ -1392,7 +1769,8 @@ export const plannerService = {
         this.getNotes({ type: 'all' }),
         this.getTransactions({ rawOnly: true }),
         this.getTrips({ filter: 'all' }),
-        this.getDocuments()
+        this.getDocuments(),
+        this.getShoppingItems()
       ]);
 
     const hits = [];
@@ -1519,6 +1897,25 @@ export const plannerService = {
           title: doc.title,
           subtitle: doc.fileName || doc.tagsText || (doc.description || '').slice(0, 80),
           route: '#/archive'
+        });
+      }
+    }
+
+    for (const item of shoppingItems) {
+      if (
+        (item.name || '').toLowerCase().includes(q) ||
+        (item.note || '').toLowerCase().includes(q) ||
+        (item.category || '').toLowerCase().includes(q)
+      ) {
+        const qtyStr = [item.quantity, item.unit].filter(Boolean).join(' ');
+        hits.push({
+          kind: 'shopping',
+          icon: '🛒',
+          sectionLabel: 'Lista della Spesa',
+          id: item.id,
+          title: item.name,
+          subtitle: `${item.category || 'Alimentari'}${qtyStr ? ` · ${qtyStr}` : ''}${item.checked ? ' · Acquistato' : ''}`,
+          route: '#/shopping'
         });
       }
     }

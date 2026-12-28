@@ -9,6 +9,7 @@ const state = {
   selectedDate: todayLocalISO(),
   agendaMode: 'month',         // 'year' | 'month' | 'week' | 'day'
   agendaCategory: 'all',
+  agendaKind: 'all',           // 'all' | 'appointment' | 'deadline' | 'birthday' | 'anniversary'
   agendaShowCompleted: true,
   todoHorizon: 'all',          // 'all' | 'daily' | 'weekly' | 'monthly'
   todoStatus: 'pending',       // 'all' | 'pending' | 'done'
@@ -26,9 +27,14 @@ const state = {
   financeMonthYMD: `${todayLocalISO().slice(0, 7)}-01`,
   financeType: 'all',          // 'all' | 'income' | 'expense'
   financeCategory: 'all',
+  financePerson: 'all',
+  financeDay: '',              // '' | 'YYYY-MM-DD'
   tripsFilter: 'all',          // 'all' | 'upcoming' | 'past'
   archiveCategory: 'all',
-  archiveSearch: ''
+  archiveSearch: '',
+  shoppingTab: 'active',       // 'active' | 'history'
+  shoppingCategory: 'all',
+  shoppingSearch: ''
 };
 
 export const store = {

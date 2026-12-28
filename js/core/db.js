@@ -1,7 +1,7 @@
 import { generateUUID, nowISO } from './utils.js';
 
 export const DEFAULT_DB_NAME = 'MyDigitalPlannerDB';
-export const DB_SCHEMA_VERSION = 3;
+export const DB_SCHEMA_VERSION = 4;
 export const ALL_STORES = [
   'meta',
   'categories',
@@ -14,7 +14,9 @@ export const ALL_STORES = [
   'transactions',
   'trips',
   'documents',
-  'blobs'
+  'blobs',
+  'shopping_items',
+  'shopping_history'
 ];
 export const ENTITY_STORES = [
   'categories',
@@ -27,7 +29,9 @@ export const ENTITY_STORES = [
   'transactions',
   'trips',
   'documents',
-  'blobs'
+  'blobs',
+  'shopping_items',
+  'shopping_history'
 ];
 
 export const DEFAULT_CATEGORIES = [
@@ -36,6 +40,17 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat-health', name: 'Benessere', color: '#C69249', scope: 'all' },
   { id: 'cat-home', name: 'Casa e Famiglia', color: '#A6786D', scope: 'all' },
   { id: 'cat-ideas', name: 'Studio e Idee', color: '#5F7F88', scope: 'all' }
+];
+
+export const FAMILY_FINANCE_CATEGORIES = [
+  { id: 'cat-fin-alimentari', name: 'Alimentari', color: '#6E8B74', scope: 'finance' },
+  { id: 'cat-fin-casa', name: 'Casa', color: '#A6786D', scope: 'finance' },
+  { id: 'cat-fin-auto', name: 'Automobile', color: '#5F7F88', scope: 'finance' },
+  { id: 'cat-fin-salute', name: 'Salute', color: '#C69249', scope: 'finance' },
+  { id: 'cat-fin-trasporti', name: 'Trasporti', color: '#6A8D9B', scope: 'finance' },
+  { id: 'cat-fin-utenze', name: 'Utenze', color: '#8C735B', scope: 'finance' },
+  { id: 'cat-fin-tempolibero', name: 'Tempo libero', color: '#C26D4F', scope: 'finance' },
+  { id: 'cat-fin-altro', name: 'Altro', color: '#7D7A75', scope: 'finance' }
 ];
 
 export const DEFAULT_HABITS = [
@@ -146,6 +161,17 @@ export function openDatabase(dbName = DEFAULT_DB_NAME) {
       if (!db.objectStoreNames.contains('blobs')) {
         db.createObjectStore('blobs', { keyPath: 'id' });
       }
+
+      if (!db.objectStoreNames.contains('shopping_items')) {
+        const shopStore = db.createObjectStore('shopping_items', { keyPath: 'id' });
+        shopStore.createIndex('by_checked', 'checked', { unique: false });
+        shopStore.createIndex('by_category', 'category', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('shopping_history')) {
+        const histStore = db.createObjectStore('shopping_history', { keyPath: 'id' });
+        histStore.createIndex('by_completedAt', 'completedAt', { unique: false });
+      }
     };
 
     request.onblocked = () => {
@@ -227,6 +253,31 @@ async function seedInitialDataIfNeeded() {
     } else {
       await setMeta('seeded_habits_v2', true);
     }
+  }
+
+  const seededFamilyFinCats = await getMeta('seeded_family_fin_cats_v4');
+  if (!seededFamilyFinCats) {
+    const existingCats = await getAllRecords('categories', { includeDeleted: true });
+    const existingNames = new Set(
+      existingCats.filter((c) => !c.deletedAt).map((c) => String(c.name || '').trim().toLowerCase())
+    );
+    const existingIds = new Set(existingCats.map((c) => c.id));
+    const timestamp = nowISO();
+    const tx = activeDB.transaction(['categories', 'meta'], 'readwrite');
+    const catStore = tx.objectStore('categories');
+    for (const cat of FAMILY_FINANCE_CATEGORIES) {
+      if (!existingIds.has(cat.id) && !existingNames.has(cat.name.toLowerCase())) {
+        catStore.put({
+          ...cat,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          deletedAt: null
+        });
+      }
+    }
+    tx.objectStore('meta').put({ key: 'seeded_family_fin_cats_v4', value: true, updatedAt: timestamp });
+    tx.objectStore('meta').put({ key: 'schemaVersion', value: DB_SCHEMA_VERSION, updatedAt: timestamp });
+    await transactionDone(tx);
   }
 }
 

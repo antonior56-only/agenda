@@ -20,7 +20,7 @@ import {
 } from '../core/utils.js';
 import { openEventModal, openNoteModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { plannerService } from '../services/plannerService.js';
+import { EVENT_KINDS, getEventKindMeta, plannerService } from '../services/plannerService.js';
 
 const WEEKDAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 const MINI_WD = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
@@ -66,6 +66,7 @@ export async function renderAgendaView(container) {
       startDate: rangeStart,
       endDate: rangeEnd,
       categoryId: ui.agendaCategory,
+      eventKind: ui.agendaKind || 'all',
       includeCompleted: ui.agendaShowCompleted
     }),
     plannerService.getNotes({ type: 'note' })
@@ -110,6 +111,15 @@ export async function renderAgendaView(container) {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+        <select id="agenda-kind-filter" class="select" style="width:auto;min-height:36px;padding:4px 10px;">
+          <option value="all">Tutti i tipi</option>
+          ${Object.values(EVENT_KINDS)
+            .map(
+              (k) =>
+                `<option value="${k.id}" ${k.id === (ui.agendaKind || 'all') ? 'selected' : ''}>${k.icon} ${escapeHTML(k.label)}</option>`
+            )
+            .join('')}
+        </select>
         <select id="agenda-cat-filter" class="select" style="width:auto;min-height:36px;padding:4px 10px;">
           <option value="all">Tutte le categorie</option>
           ${categories
@@ -171,6 +181,10 @@ export async function renderAgendaView(container) {
 
   container.querySelector('#agenda-today')?.addEventListener('click', () => {
     store.setState({ selectedDate: todayYMD });
+  });
+
+  container.querySelector('#agenda-kind-filter')?.addEventListener('change', (e) => {
+    store.setState({ agendaKind: e.target.value });
   });
 
   container.querySelector('#agenda-cat-filter')?.addEventListener('change', (e) => {
@@ -401,9 +415,11 @@ function renderMonthStage(selectedDate, todayYMD, events, categoriesMap, holiday
                 .map((ev) => {
                   const cat = categoriesMap.get(ev.categoryId);
                   const borderColor = cat?.color || '#C26D4F';
+                  const km = getEventKindMeta(ev, ev.date);
+                  const kindPrefix = km.id !== 'appointment' ? `${km.icon} ` : '';
                   return `
                     <div class="event-chip ${ev.isCompleted ? 'done' : ''}" style="--chip-bg:${escapeHTML(borderColor)};border-left-color:${escapeHTML(borderColor)};" data-open-event="${escapeHTML(ev.masterId || ev.id)}" data-occ-date="${escapeHTML(ev.date)}" title="${escapeHTML(ev.startTime)} ${escapeHTML(ev.title)}">
-                      <span class="chip-prefix">${ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.startTime)} </span>${escapeHTML(ev.title)}
+                      <span class="chip-prefix">${kindPrefix}${ev.isRecurring && km.id === 'appointment' ? '🔁 ' : ''}${escapeHTML(ev.startTime)} </span>${escapeHTML(ev.title)}
                     </div>
                   `;
                 })
@@ -446,9 +462,11 @@ function renderWeekStage(weekStartYMD, todayYMD, events, categoriesMap, holidays
                   : dayEvents
                       .map((ev) => {
                         const cat = categoriesMap.get(ev.categoryId);
+                        const km = getEventKindMeta(ev, ev.date);
+                        const kindPrefix = km.id !== 'appointment' ? `${km.icon} ` : ev.isRecurring ? '🔁 ' : '';
                         return `
                           <div class="event-chip ${ev.isCompleted ? 'done' : ''}" style="border-left-color:${escapeHTML(cat?.color || '#C26D4F')};padding:6px 8px;white-space:normal;cursor:pointer;" data-open-event="${escapeHTML(ev.masterId || ev.id)}" data-occ-date="${escapeHTML(ev.date)}">
-                            <div style="font-weight:650;">${ev.isRecurring ? '🔁 ' : ''}${escapeHTML(ev.startTime)} · ${escapeHTML(ev.title)}</div>
+                            <div style="font-weight:650;">${kindPrefix}${escapeHTML(ev.startTime)} · ${escapeHTML(ev.title)}${km.yearsText ? ` (${escapeHTML(km.yearsText)})` : ''}</div>
                             ${ev.location ? `<div style="color:var(--text-secondary);font-size:0.72rem;">📍 ${escapeHTML(ev.location)}</div>` : ''}
                           </div>
                         `;
@@ -487,12 +505,18 @@ function renderDayStage(dateYMD, events, categoriesMap, notesByEvent, holidaysMa
                   const cat = categoriesMap.get(ev.categoryId);
                   const end = computeEndTime(ev.startTime, ev.durationMin);
                   const linked = notesByEvent.get(mId) || [];
+                  const km = getEventKindMeta(ev, ev.date);
                   return `
                     <div class="list-item ${ev.isCompleted ? 'is-done' : ''}">
                       <button type="button" class="check-circle ${ev.isCompleted ? 'checked' : ''}" data-toggle-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}" aria-label="Segna completato">✓</button>
                       <div class="item-body" data-open-event="${escapeHTML(mId)}" data-occ-date="${escapeHTML(ev.date)}">
                         <div class="item-title-row">
-                          <span class="item-title">${escapeHTML(ev.title)}</span>
+                          <span class="item-title">${km.id !== 'appointment' ? `${km.icon} ` : ''}${escapeHTML(ev.title)}</span>
+                          ${
+                            km.id !== 'appointment'
+                              ? `<span class="badge">${km.icon} ${escapeHTML(km.label)}${km.yearsText ? ` · ${escapeHTML(km.yearsText)}` : ''}</span>`
+                              : ''
+                          }
                           ${
                             cat
                               ? `<span class="badge"><span class="cat-dot" style="background:${escapeHTML(cat.color)};"></span>${escapeHTML(cat.name)}</span>`

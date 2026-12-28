@@ -1,4 +1,5 @@
 import { centsToInputEuros } from '../core/csv.js';
+import { parseNaturalInput } from '../core/nlParser.js';
 import {
   downloadEventICS,
   openEventInGoogleCalendar,
@@ -22,7 +23,9 @@ import {
 } from '../core/utils.js';
 import {
   DIARY_MOODS,
+  EVENT_KINDS,
   MAX_ATTACHMENT_BYTES,
+  SHOPPING_CATEGORIES,
   plannerService
 } from '../services/plannerService.js';
 import { showToast } from './toast.js';
@@ -148,6 +151,7 @@ export function openMobileSectionsModal() {
     { hash: '#/dashboard', icon: '🏠', label: 'Dashboard' },
     { hash: '#/agenda', icon: '📅', label: 'Agenda e Calendario' },
     { hash: '#/todo', icon: '✓', label: 'Attività (To-Do)' },
+    { hash: '#/shopping', icon: '🛒', label: 'Lista della Spesa' },
     { hash: '#/projects', icon: '🎯', label: 'Obiettivi e Progetti' },
     { hash: '#/habits', icon: '🌿', label: 'Abitudini e Benessere' },
     { hash: '#/finance', icon: '💶', label: 'Finanze Personali' },
@@ -196,6 +200,10 @@ export function openQuickAddModal(defaultDate = todayLocalISO()) {
           <span style="font-size:1.5rem;">✓</span>
           <span>Attività To-Do</span>
         </button>
+        <button type="button" class="quick-picker-btn" data-pick="shopping">
+          <span style="font-size:1.5rem;">🛒</span>
+          <span>Lista Spesa</span>
+        </button>
         <button type="button" class="quick-picker-btn" data-pick="note">
           <span style="font-size:1.5rem;">📝</span>
           <span>Nota rapida</span>
@@ -232,6 +240,9 @@ export function openQuickAddModal(defaultDate = todayLocalISO()) {
       });
       dialog.querySelector('[data-pick="task"]')?.addEventListener('click', () => {
         openTaskModal({ dueDate: defaultDate });
+      });
+      dialog.querySelector('[data-pick="shopping"]')?.addEventListener('click', () => {
+        openShoppingItemModal({});
       });
       dialog.querySelector('[data-pick="note"]')?.addEventListener('click', () => {
         openNoteModal({});
@@ -278,6 +289,8 @@ export async function openEventModal(initial = {}) {
     date: src.date || todayLocalISO(),
     startTime: src.startTime || '09:00',
     durationMin: src.durationMin || 60,
+    eventKind: EVENT_KINDS[src.eventKind] ? src.eventKind : 'appointment',
+    originYear: src.originYear || '',
     location: src.location || '',
     description: src.description || '',
     categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
@@ -299,8 +312,26 @@ export async function openEventModal(initial = {}) {
             <label for="ev-title">Titolo *</label>
             ${renderVoiceFieldControls('ev-title', { showListen: false })}
           </div>
-          <input id="ev-title" class="input" type="text" required maxlength="140" value="${escapeHTML(ev.title)}" placeholder="Es. Visita medica, Riunione...">
+          <input id="ev-title" class="input" type="text" required maxlength="140" value="${escapeHTML(ev.title)}" placeholder="Es. Visita medica, Bollo auto, Compleanno Marco...">
           <div class="voice-live-status" data-voice-status="ev-title"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="ev-kind">Tipo</label>
+            <select id="ev-kind" class="select">
+              ${Object.values(EVENT_KINDS)
+                .map(
+                  (k) =>
+                    `<option value="${k.id}" ${k.id === ev.eventKind ? 'selected' : ''}>${k.icon} ${escapeHTML(k.label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-field" id="ev-origin-year-wrap" style="display:${ev.eventKind === 'birthday' || ev.eventKind === 'anniversary' ? 'block' : 'none'};">
+            <label for="ev-origin-year">Anno di nascita / inizio (opzionale)</label>
+            <input id="ev-origin-year" class="input" type="number" min="1900" max="2100" step="1" value="${escapeHTML(ev.originYear)}" placeholder="Es. 1985">
+          </div>
         </div>
 
         <div class="form-row-2">
@@ -447,6 +478,22 @@ export async function openEventModal(initial = {}) {
         if (evRecWrap) evRecWrap.style.display = evRecSelect.value !== 'none' ? 'flex' : 'none';
       });
 
+      const evKindSelect = dialog.querySelector('#ev-kind');
+      const evOriginWrap = dialog.querySelector('#ev-origin-year-wrap');
+      const evRemSelect = dialog.querySelector('#ev-reminder');
+      evKindSelect?.addEventListener('change', () => {
+        const k = evKindSelect.value;
+        const isYearlySpecial = k === 'birthday' || k === 'anniversary';
+        if (evOriginWrap) evOriginWrap.style.display = isYearlySpecial ? 'block' : 'none';
+        if (!isEdit && isYearlySpecial && evRecSelect && evRecSelect.value === 'none') {
+          evRecSelect.value = 'yearly';
+          if (evRecWrap) evRecWrap.style.display = 'flex';
+        }
+        if (!isEdit && (isYearlySpecial || k === 'deadline') && evRemSelect && Number(evRemSelect.value) === 0) {
+          evRemSelect.value = '1440';
+        }
+      });
+
       dialog.querySelector('#event-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
@@ -456,6 +503,10 @@ export async function openEventModal(initial = {}) {
             date: dialog.querySelector('#ev-date').value,
             startTime: dialog.querySelector('#ev-time').value,
             durationMin: Number(dialog.querySelector('#ev-duration').value),
+            eventKind: dialog.querySelector('#ev-kind')?.value || 'appointment',
+            originYear: dialog.querySelector('#ev-origin-year')?.value
+              ? Number(dialog.querySelector('#ev-origin-year').value)
+              : null,
             categoryId: dialog.querySelector('#ev-category').value,
             projectId: dialog.querySelector('#ev-project').value || null,
             recurrence: dialog.querySelector('#ev-recurrence').value,
@@ -1234,9 +1285,10 @@ export async function openTransactionModal(initial = {}) {
   const src = masterRecord || initial;
   const isEdit = Boolean(targetId && masterRecord);
 
-  const [categories, trips] = await Promise.all([
+  const [categories, trips, people] = await Promise.all([
     plannerService.getCategories(),
-    plannerService.getTrips({ filter: 'all' })
+    plannerService.getTrips({ filter: 'all' }),
+    plannerService.getTransactionPeople()
   ]);
 
   const tx = {
@@ -1245,6 +1297,7 @@ export async function openTransactionModal(initial = {}) {
     date: src.date || todayLocalISO(),
     categoryId: src.categoryId || categories[0]?.id || 'cat-personal',
     description: src.description || '',
+    person: src.person || '',
     recurrence: src.recurrence || 'none',
     recurrenceInterval: normalizeRecurrenceInterval(src.recurrenceInterval),
     recurrenceUntil: src.recurrenceUntil || '',
@@ -1287,13 +1340,22 @@ export async function openTransactionModal(initial = {}) {
           </div>
         </div>
 
-        <div class="form-field">
-          <div class="field-label-bar">
-            <label for="tx-desc">Descrizione</label>
-            ${renderVoiceFieldControls('tx-desc', { showListen: false })}
+        <div class="form-row-2">
+          <div class="form-field">
+            <div class="field-label-bar">
+              <label for="tx-desc">Descrizione</label>
+              ${renderVoiceFieldControls('tx-desc', { showListen: false })}
+            </div>
+            <input id="tx-desc" class="input" type="text" maxlength="160" value="${escapeHTML(tx.description)}" placeholder="Es. Spesa supermercato, Stipendio, Bolletta...">
+            <div class="voice-live-status" data-voice-status="tx-desc"></div>
           </div>
-          <input id="tx-desc" class="input" type="text" maxlength="160" value="${escapeHTML(tx.description)}" placeholder="Es. Spesa supermercato, Stipendio, Bolletta...">
-          <div class="voice-live-status" data-voice-status="tx-desc"></div>
+          <div class="form-field">
+            <label for="tx-person">Persona (chi ha sostenuto la spesa)</label>
+            <input id="tx-person" class="input" type="text" maxlength="60" list="tx-people-list" value="${escapeHTML(tx.person)}" placeholder="Es. Marco, Giulia (opzionale)">
+            <datalist id="tx-people-list">
+              ${people.map((p) => `<option value="${escapeHTML(p)}"></option>`).join('')}
+            </datalist>
+          </div>
         </div>
 
         <div class="form-row-2">
@@ -1355,6 +1417,7 @@ export async function openTransactionModal(initial = {}) {
             date: dialog.querySelector('#tx-date').value,
             categoryId: dialog.querySelector('#tx-category').value,
             description: dialog.querySelector('#tx-desc').value,
+            person: dialog.querySelector('#tx-person')?.value || '',
             recurrence: dialog.querySelector('#tx-recurrence').value,
             recurrenceInterval: Number(dialog.querySelector('#tx-recurrence-interval')?.value || 1),
             recurrenceUntil: dialog.querySelector('#tx-until').value,
@@ -1698,5 +1761,375 @@ function readFileAsDataURL(file) {
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Impossibile leggere il file selezionato.'));
     reader.readAsDataURL(file);
+  });
+}
+
+/* ==================== MODALE PRODOTTO LISTA SPESA ==================== */
+export function openShoppingItemModal(initial = {}) {
+  const isEdit = Boolean(initial?.id);
+  const item = {
+    name: initial.name || '',
+    quantity: initial.quantity || '',
+    unit: initial.unit || '',
+    category: initial.category || 'Alimentari',
+    note: initial.note || '',
+    addedBy: initial.addedBy || '',
+    checked: Boolean(initial.checked)
+  };
+
+  openModal({
+    title: isEdit ? 'Modifica Prodotto' : 'Nuovo Prodotto nella Lista',
+    bodyHTML: `
+      <form id="shopping-item-form" class="form-grid">
+        <div class="field">
+          <div class="field-label-row">
+            <label for="sh-name">Prodotto *</label>
+            ${renderVoiceFieldControls('sh-name', { showListen: false })}
+          </div>
+          <input id="sh-name" class="input" type="text" required maxlength="120" value="${escapeHTML(item.name)}" placeholder="Es. Latte parzialmente scremato">
+          <div class="voice-status-line" data-voice-status="sh-name"></div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="sh-qty">Quantità</label>
+            <input id="sh-qty" class="input" type="text" maxlength="30" value="${escapeHTML(item.quantity)}" placeholder="Es. 2">
+          </div>
+          <div class="field">
+            <label for="sh-unit">Unità</label>
+            <input id="sh-unit" class="input" type="text" maxlength="30" value="${escapeHTML(item.unit)}" placeholder="Es. litri, confezioni, kg">
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="sh-cat">Reparto / Categoria</label>
+            <select id="sh-cat" class="select">
+              ${SHOPPING_CATEGORIES.map(
+                (c) => `<option value="${escapeHTML(c)}" ${c === item.category ? 'selected' : ''}>${escapeHTML(c)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="sh-by">Chi ha aggiunto</label>
+            <input id="sh-by" class="input" type="text" maxlength="50" value="${escapeHTML(item.addedBy)}" placeholder="Es. Marco (opzionale)">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label-row">
+            <label for="sh-note">Note / Marca</label>
+            ${renderVoiceFieldControls('sh-note', { showListen: false })}
+          </div>
+          <input id="sh-note" class="input" type="text" maxlength="200" value="${escapeHTML(item.note)}" placeholder="Es. Senza lattosio, biologico">
+          <div class="voice-status-line" data-voice-status="sh-note"></div>
+        </div>
+
+        ${
+          isEdit
+            ? `
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.9rem;cursor:pointer;">
+            <input type="checkbox" id="sh-checked" ${item.checked ? 'checked' : ''}>
+            <span>Già acquistato / nel carrello</span>
+          </label>
+        `
+            : ''
+        }
+      </form>
+    `,
+    footerHTML: `
+      ${isEdit ? `<button type="button" class="btn btn-danger" id="btn-sh-delete" style="margin-right:auto;">Elimina</button>` : ''}
+      <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
+      <button type="submit" form="shopping-item-form" class="btn btn-primary">${isEdit ? 'Salva' : 'Aggiungi'}</button>
+    `,
+    onMount(dialog) {
+      dialog.querySelector('#shopping-item-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await plannerService.saveShoppingItem({
+            id: initial.id,
+            name: dialog.querySelector('#sh-name').value,
+            quantity: dialog.querySelector('#sh-qty').value,
+            unit: dialog.querySelector('#sh-unit').value,
+            category: dialog.querySelector('#sh-cat').value,
+            addedBy: dialog.querySelector('#sh-by').value,
+            note: dialog.querySelector('#sh-note').value,
+            checked: isEdit ? Boolean(dialog.querySelector('#sh-checked')?.checked) : false
+          });
+          closeModal();
+          showToast(isEdit ? 'Prodotto aggiornato.' : 'Prodotto aggiunto alla lista della spesa.');
+        } catch (err) {
+          showToast(err.message || 'Errore salvataggio prodotto.', 'error');
+        }
+      });
+
+      dialog.querySelector('#btn-sh-delete')?.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Elimina prodotto',
+          message: `Vuoi rimuovere "${item.name}" dalla lista della spesa?`,
+          confirmLabel: 'Elimina',
+          danger: true
+        });
+        if (ok) {
+          await plannerService.deleteShoppingItem(initial.id);
+          showToast('Prodotto rimosso dalla lista.');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== ASSISTENTE RAPIDO INTELLIGENTE (NLP + VOCE) ==================== */
+export async function openSmartAssistantModal(initialText = '') {
+  const [categories, people] = await Promise.all([
+    plannerService.getCategories(),
+    plannerService.getTransactionPeople()
+  ]);
+  const todayYMD = todayLocalISO();
+
+  const resolveCategoryIdByName = (name) => {
+    const target = String(name || '').trim().toLowerCase();
+    const match = categories.find((c) => c.name.toLowerCase() === target);
+    return match ? match.id : categories[0]?.id || 'cat-personal';
+  };
+
+  openModal({
+    title: '✨ Assistente rapido (Testo o Voce)',
+    size: 'lg',
+    bodyHTML: `
+      <div class="form-grid" style="gap:14px;">
+        <div class="form-field">
+          <div class="field-label-bar">
+            <label for="smart-nl-input">Scrivi o detta la tua richiesta in italiano</label>
+            ${renderVoiceFieldControls('smart-nl-input', { showListen: false })}
+          </div>
+          <input
+            id="smart-nl-input"
+            class="input"
+            type="text"
+            value="${escapeHTML(initialText)}"
+            placeholder="Es. Domani alle 10 visita medica · Ho speso 35 euro al supermercato · Compra latte e pane"
+            autocomplete="off"
+          >
+          <div class="voice-live-status" data-voice-status="smart-nl-input"></div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button type="button" class="btn btn-ghost btn-sm" data-smart-example="Domani alle 10 ho una visita medica">📅 Visita medica</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-smart-example="Fra tre giorni scade l'assicurazione">⏳ Scadenza</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-smart-example="Ho speso 35 euro al supermercato">💶 Spesa 35€</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-smart-example="Compra latte, pane, pomodori e due confezioni di pasta">🛒 Lista spesa</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-smart-example="Compleanno di Marco il 15 maggio 1988">🎂 Compleanno</button>
+        </div>
+
+        <div id="smart-nl-preview" class="card" style="padding:14px;background:var(--bg-subtle, rgba(0,0,0,0.02));"></div>
+      </div>
+    `,
+    footerHTML: `
+      <button type="button" class="btn btn-secondary" data-modal-close>Chiudi</button>
+      <button type="button" class="btn btn-primary" id="btn-smart-confirm" disabled>Conferma e salva</button>
+    `,
+    onMount(dialog) {
+      const inputEl = dialog.querySelector('#smart-nl-input');
+      const previewEl = dialog.querySelector('#smart-nl-preview');
+      const confirmBtn = dialog.querySelector('#btn-smart-confirm');
+      let currentParsed = null;
+
+      const renderPreview = () => {
+        const raw = inputEl.value.trim();
+        if (!raw) {
+          currentParsed = null;
+          confirmBtn.disabled = true;
+          previewEl.innerHTML = `<p style="font-size:0.86rem;color:var(--text-muted);margin:0;">Scrivi una frase o tocca <strong>🎙️ Detta</strong> per vedere l’anteprima modificabile prima di salvare.</p>`;
+          return;
+        }
+
+        const parsed = parseNaturalInput(raw, { todayYMD });
+        currentParsed = parsed;
+        confirmBtn.disabled = false;
+
+        const warningsHTML =
+          parsed.warnings.length > 0
+            ? `<div style="margin-bottom:10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--accent-amber-soft);font-size:0.82rem;">⚠️ ${parsed.warnings.map((w) => escapeHTML(w)).join(' ')}</div>`
+            : '';
+
+        if (parsed.intent === 'shopping') {
+          const items = parsed.data.items || [];
+          confirmBtn.disabled = items.length === 0;
+          previewEl.innerHTML = `
+            <div style="font-weight:650;margin-bottom:8px;">🛒 Rilevata: Lista della Spesa (${items.length} ${items.length === 1 ? 'prodotto' : 'prodotti'})</div>
+            ${warningsHTML}
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+              ${items
+                .map((it) => {
+                  const q = [it.quantity, it.unit].filter(Boolean).join(' ');
+                  return `<span class="badge">${escapeHTML(it.name)}${q ? ` (${escapeHTML(q)})` : ''}</span>`;
+                })
+                .join('')}
+            </div>
+            <div class="form-field">
+              <label for="sp-shop-cat">Reparto predefinito</label>
+              <select id="sp-shop-cat" class="select">
+                ${SHOPPING_CATEGORIES.map((c) => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('')}
+              </select>
+            </div>
+          `;
+        } else if (parsed.intent === 'transaction') {
+          const d = parsed.data;
+          const catId = resolveCategoryIdByName(d.suggestedCategoryName);
+          previewEl.innerHTML = `
+            <div style="font-weight:650;margin-bottom:8px;">💶 Rilevata: ${d.type === 'income' ? 'Entrata' : 'Spesa familiare'}</div>
+            ${warningsHTML}
+            <div class="form-grid" style="gap:10px;">
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="sp-tx-amount">Importo (€) *</label>
+                  <input id="sp-tx-amount" class="input" type="text" inputmode="decimal" value="${d.amountCents > 0 ? escapeHTML(centsToInputEuros(d.amountCents)) : ''}" placeholder="Es. 35,00">
+                </div>
+                <div class="form-field">
+                  <label for="sp-tx-date">Data *</label>
+                  <input id="sp-tx-date" class="input" type="date" value="${escapeHTML(d.date)}">
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="sp-tx-cat">Categoria</label>
+                  <select id="sp-tx-cat" class="select">
+                    ${categories
+                      .map((c) => `<option value="${escapeHTML(c.id)}" ${c.id === catId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`)
+                      .join('')}
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="sp-tx-person">Persona (opzionale)</label>
+                  <input id="sp-tx-person" class="input" type="text" list="sp-people-list" value="${escapeHTML(d.person || '')}" placeholder="Chi ha pagato?">
+                  <datalist id="sp-people-list">
+                    ${people.map((p) => `<option value="${escapeHTML(p)}"></option>`).join('')}
+                  </datalist>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="sp-tx-desc">Descrizione</label>
+                <input id="sp-tx-desc" class="input" type="text" value="${escapeHTML(d.description)}">
+              </div>
+            </div>
+          `;
+        } else if (parsed.intent === 'event') {
+          const d = parsed.data;
+          const km = EVENT_KINDS[d.eventKind] || EVENT_KINDS.appointment;
+          previewEl.innerHTML = `
+            <div style="font-weight:650;margin-bottom:8px;">${km.icon} Rilevato: ${escapeHTML(km.label)}</div>
+            ${warningsHTML}
+            <div class="form-grid" style="gap:10px;">
+              <div class="form-field">
+                <label for="sp-ev-title">Titolo *</label>
+                <input id="sp-ev-title" class="input" type="text" value="${escapeHTML(d.title)}">
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="sp-ev-date">Data *</label>
+                  <input id="sp-ev-date" class="input" type="date" value="${escapeHTML(d.date)}">
+                </div>
+                <div class="form-field">
+                  <label for="sp-ev-time">Ora</label>
+                  <input id="sp-ev-time" class="input" type="time" value="${escapeHTML(d.startTime)}">
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="sp-ev-kind">Tipo</label>
+                  <select id="sp-ev-kind" class="select">
+                    ${Object.values(EVENT_KINDS)
+                      .map((k) => `<option value="${k.id}" ${k.id === d.eventKind ? 'selected' : ''}>${k.icon} ${escapeHTML(k.label)}</option>`)
+                      .join('')}
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="sp-ev-rem">Promemoria</label>
+                  <select id="sp-ev-rem" class="select">
+                    ${REMINDER_OPTIONS.map((opt) => `<option value="${opt.value}" ${opt.value === d.reminderMin ? 'selected' : ''}>${escapeHTML(opt.label)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          const d = parsed.data;
+          previewEl.innerHTML = `
+            <div style="font-weight:650;margin-bottom:8px;">✓ Rilevata: Attività (To-Do)</div>
+            ${warningsHTML}
+            <div class="form-grid" style="gap:10px;">
+              <div class="form-field">
+                <label for="sp-tk-title">Titolo *</label>
+                <input id="sp-tk-title" class="input" type="text" value="${escapeHTML(d.title)}">
+              </div>
+              <div class="form-field">
+                <label for="sp-tk-due">Scadenza (opzionale)</label>
+                <input id="sp-tk-due" class="input" type="date" value="${escapeHTML(d.dueDate || '')}">
+              </div>
+            </div>
+          `;
+        }
+      };
+
+      inputEl.addEventListener('input', renderPreview);
+      dialog.querySelectorAll('[data-smart-example]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          inputEl.value = btn.dataset.smartExample;
+          renderPreview();
+          inputEl.focus();
+        });
+      });
+
+      confirmBtn.addEventListener('click', async () => {
+        if (!currentParsed) return;
+        try {
+          if (currentParsed.intent === 'shopping') {
+            const cat = previewEl.querySelector('#sp-shop-cat')?.value || 'Alimentari';
+            const added = await plannerService.addShoppingItemsBatch(currentParsed.data.items, { category: cat });
+            closeModal();
+            showToast(`Aggiunti ${added.length} prodotti alla Lista della Spesa.`);
+          } else if (currentParsed.intent === 'transaction') {
+            await plannerService.saveTransaction({
+              type: currentParsed.data.type,
+              amountEuros: previewEl.querySelector('#sp-tx-amount')?.value || '',
+              date: previewEl.querySelector('#sp-tx-date')?.value || todayYMD,
+              categoryId: previewEl.querySelector('#sp-tx-cat')?.value || categories[0]?.id,
+              person: previewEl.querySelector('#sp-tx-person')?.value || '',
+              description: previewEl.querySelector('#sp-tx-desc')?.value || ''
+            });
+            closeModal();
+            showToast('Movimento finanziario registrato.');
+          } else if (currentParsed.intent === 'event') {
+            const kind = previewEl.querySelector('#sp-ev-kind')?.value || 'appointment';
+            await plannerService.saveEvent({
+              title: previewEl.querySelector('#sp-ev-title')?.value || '',
+              date: previewEl.querySelector('#sp-ev-date')?.value || todayYMD,
+              startTime: previewEl.querySelector('#sp-ev-time')?.value || '09:00',
+              durationMin: currentParsed.data.durationMin || 60,
+              eventKind: kind,
+              originYear: currentParsed.data.originYear || null,
+              recurrence: kind === 'birthday' || kind === 'anniversary' ? 'yearly' : 'none',
+              reminderMin: Number(previewEl.querySelector('#sp-ev-rem')?.value || 0)
+            });
+            closeModal();
+            showToast('Evento salvato in Agenda.');
+          } else {
+            await plannerService.saveTask({
+              title: previewEl.querySelector('#sp-tk-title')?.value || '',
+              dueDate: previewEl.querySelector('#sp-tk-due')?.value || '',
+              priority: 'medium',
+              horizon: 'daily'
+            });
+            closeModal();
+            showToast('Attività aggiunta alla To-Do List.');
+          }
+        } catch (err) {
+          showToast(err.message || 'Errore nel salvataggio.', 'error');
+        }
+      });
+
+      renderPreview();
+    }
   });
 }

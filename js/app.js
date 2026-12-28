@@ -11,7 +11,11 @@ import { startReminderWatcher } from './core/notifications.js';
 import { store } from './core/store.js';
 import { addDays, todayLocalISO } from './core/utils.js';
 import { openGlobalSearchModal } from './components/globalSearch.js';
-import { openMobileSectionsModal, openQuickAddModal } from './components/modal.js';
+import {
+  openMobileSectionsModal,
+  openQuickAddModal,
+  openSmartAssistantModal
+} from './components/modal.js';
 import { showToast } from './components/toast.js';
 import { initRouter } from './router.js';
 import { plannerService } from './services/plannerService.js';
@@ -241,6 +245,9 @@ async function bootstrap() {
   const openQuick = () => openQuickAddModal(store.getState().selectedDate);
   document.getElementById('btn-quick-add-desktop')?.addEventListener('click', openQuick);
   document.getElementById('btn-quick-add-mobile')?.addEventListener('click', openQuick);
+  document.getElementById('btn-smart-assistant-desktop')?.addEventListener('click', () => {
+    openSmartAssistantModal('');
+  });
   document.getElementById('btn-mobile-sections')?.addEventListener('click', openMobileSectionsModal);
 
   // Ricerca globale (pulsanti + scorciatoia Ctrl+K / Cmd+K)

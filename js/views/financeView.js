@@ -17,13 +17,16 @@ export async function renderFinanceView(container) {
   const currentMonthFirst = `${todayLocalISO().slice(0, 7)}-01`;
   const activeMonthFirst = ui.financeMonthYMD || currentMonthFirst;
 
-  const [categories, categoriesMap, trips, analytics] = await Promise.all([
+  const [categories, categoriesMap, trips, people, analytics] = await Promise.all([
     plannerService.getCategories(),
     plannerService.getCategoriesMap(),
     plannerService.getTrips({ filter: 'all' }),
+    plannerService.getTransactionPeople(),
     plannerService.getFinanceAnalytics(activeMonthFirst, {
       type: ui.financeType,
-      categoryId: ui.financeCategory
+      categoryId: ui.financeCategory,
+      person: ui.financePerson || 'all',
+      dayYMD: ui.financeDay || ''
     })
   ]);
 
@@ -78,6 +81,19 @@ export async function renderFinanceView(container) {
             )
             .join('')}
         </select>
+        <select id="fin-person-filter" class="select" style="width:auto;min-height:36px;padding:4px 10px;">
+          <option value="all">Tutte le persone</option>
+          ${people
+            .map(
+              (p) =>
+                `<option value="${escapeHTML(p)}" ${p === (ui.financePerson || 'all') ? 'selected' : ''}>👤 ${escapeHTML(p)}</option>`
+            )
+            .join('')}
+        </select>
+        <div style="display:inline-flex;align-items:center;gap:6px;">
+          <input type="date" id="fin-day-filter" class="input" style="width:auto;min-height:36px;padding:4px 8px;" value="${escapeHTML(ui.financeDay || '')}" title="Filtra per singolo giorno">
+          ${ui.financeDay ? `<button type="button" class="btn btn-ghost btn-sm" id="fin-day-clear" title="Mostra tutto il mese">✕</button>` : ''}
+        </div>
       </div>
     </section>
 
@@ -98,6 +114,11 @@ export async function renderFinanceView(container) {
           ${escapeHTML(formatCurrencyIT(analytics.monthNetCents))}
         </span>
         <span style="font-size:0.76rem;color:var(--text-muted);">Mese prec.: ${escapeHTML(formatCurrencyIT(analytics.prevMonthNetCents))}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">${ui.financeDay ? `Spese del ${escapeHTML(formatDateIT(ui.financeDay))}` : 'Spese di oggi'}</span>
+        <span class="stat-value" style="color:var(--accent-primary);font-size:1.35rem;">${escapeHTML(formatCurrencyIT(analytics.dayExpenseCents))}</span>
+        <span style="font-size:0.76rem;color:var(--text-muted);">Entrate giorno: ${escapeHTML(formatCurrencyIT(analytics.dayIncomeCents))}</span>
       </div>
       <div class="stat-card">
         <span class="stat-label">Bilancio annuale ${analytics.year}</span>
@@ -172,9 +193,34 @@ export async function renderFinanceView(container) {
       </article>
     </section>
 
+    ${
+      Array.isArray(analytics.byPerson) &&
+      analytics.byPerson.some((p) => p.name !== 'Non specificato')
+        ? `
+      <article class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h2 class="card-title">Spese per Persona (${escapeHTML(analytics.monthLabel)})</h2>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          ${analytics.byPerson
+            .map(
+              (p) => `
+            <div class="cat-row" style="flex:1 1 180px;">
+              <span>👤 <strong>${escapeHTML(p.name)}</strong></span>
+              <span>${escapeHTML(formatCurrencyIT(p.amountCents))} (${p.pct}%)</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </article>
+    `
+        : ''
+    }
+
     <article class="card">
       <div class="card-header">
-        <h2 class="card-title">Movimenti di ${escapeHTML(analytics.monthLabel)} (${analytics.monthTransactions.length})</h2>
+        <h2 class="card-title">Movimenti ${ui.financeDay ? `del ${escapeHTML(formatDateIT(ui.financeDay))}` : `di ${escapeHTML(analytics.monthLabel)}`} (${analytics.monthTransactions.length})</h2>
       </div>
       ${
         analytics.monthTransactions.length === 0
@@ -204,6 +250,7 @@ export async function renderFinanceView(container) {
                         </div>
                         <div class="item-meta">
                           <span>📅 ${escapeHTML(formatDateIT(tx.date))}</span>
+                          ${tx.person ? `<span>👤 ${escapeHTML(tx.person)}</span>` : ''}
                         </div>
                       </div>
                       <div class="${isInc ? 'amount-income' : 'amount-expense'}" style="font-size:1.05rem;white-space:nowrap;">
@@ -233,6 +280,20 @@ export async function renderFinanceView(container) {
   });
   container.querySelector('#fin-cat-filter')?.addEventListener('change', (e) => {
     store.setState({ financeCategory: e.target.value });
+  });
+  container.querySelector('#fin-person-filter')?.addEventListener('change', (e) => {
+    store.setState({ financePerson: e.target.value });
+  });
+  container.querySelector('#fin-day-filter')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    const patch = { financeDay: val };
+    if (val && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      patch.financeMonthYMD = `${val.slice(0, 7)}-01`;
+    }
+    store.setState(patch);
+  });
+  container.querySelector('#fin-day-clear')?.addEventListener('click', () => {
+    store.setState({ financeDay: '' });
   });
 
   container.querySelector('#fin-new-tx')?.addEventListener('click', () => {

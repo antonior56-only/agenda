@@ -107,7 +107,9 @@ export function validateBackupObject(rawInput) {
     habits: activeCount(parsed.data.habits),
     transactions: activeCount(parsed.data.transactions),
     trips: activeCount(parsed.data.trips),
-    documents: activeCount(parsed.data.documents)
+    documents: activeCount(parsed.data.documents),
+    shoppingItems: activeCount(parsed.data.shopping_items),
+    shoppingHistory: activeCount(parsed.data.shopping_history)
   };
 
   return { valid: true, errors: [], summary, parsed };
