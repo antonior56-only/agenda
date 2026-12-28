@@ -16,10 +16,11 @@ const state = {
   todoCategory: 'all',
   todoProject: 'all',
   todoSearch: '',
-  notesTab: 'notes',           // 'notes' | 'diary'
+  notesTab: 'notes',           // 'notes' | 'diary' | 'archive' | 'trash'
   diaryDate: todayLocalISO(),
   notesCategory: 'all',
-  notesFilter: 'all',          // 'all' | 'pinned' | 'linked'
+  notesFilter: 'all',          // 'all' | 'pinned' | 'linked' | 'checklist' | 'meeting'
+  notesTag: 'all',
   notesSearch: '',
   projectsStatus: 'active',    // 'active' | 'all' | 'completed'
   habitsDate: todayLocalISO(),

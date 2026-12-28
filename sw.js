@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mdp-shell-v26';
+const CACHE_NAME = 'mdp-shell-v27';
 
 const APP_SHELL_FILES = [
   './',
@@ -21,8 +21,10 @@ const APP_SHELL_FILES = [
   './js/core/backup.js',
   './js/core/csv.js',
   './js/core/driveSync.js',
+  './js/core/geminiClient.js',
   './js/core/holidays.js',
   './js/core/nlParser.js',
+  './js/core/notesImport.js',
   './js/core/speech.js',
   './js/core/recurrence.js',
   './js/core/notifications.js',

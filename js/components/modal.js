@@ -1,4 +1,10 @@
 import { centsToInputEuros } from '../core/csv.js';
+import {
+  aiAnalyzeMeeting,
+  aiAskAcrossNotes,
+  aiOrganizeNote,
+  hasGeminiApiKey
+} from '../core/geminiClient.js';
 import { parseNaturalInput } from '../core/nlParser.js';
 import {
   downloadEventICS,
@@ -780,7 +786,30 @@ export async function openTaskModal(initial = {}) {
   });
 }
 
-/* ==================== MODALE NOTA ==================== */
+/* ==================== MODALE NOTA (TESTO, CHECKLIST, RIUNIONE, BOZZE, AI) ==================== */
+const LS_NOTE_DRAFT_KEY = 'mdp_note_draft_v1';
+
+function readSavedNoteDraft() {
+  try {
+    const raw = localStorage.getItem(LS_NOTE_DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveNoteDraft(payload) {
+  try {
+    localStorage.setItem(LS_NOTE_DRAFT_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function clearNoteDraft() {
+  try {
+    localStorage.removeItem(LS_NOTE_DRAFT_KEY);
+  } catch (_) {}
+}
+
 export async function openNoteModal(initial = {}) {
   const [categories, events, projects] = await Promise.all([
     plannerService.getCategories(),
@@ -788,30 +817,112 @@ export async function openNoteModal(initial = {}) {
     plannerService.getProjects({ status: 'all' })
   ]);
   const isEdit = Boolean(initial.id);
+  const savedDraft = !isEdit && !initial.title && !initial.content ? readSavedNoteDraft() : null;
+  const src = savedDraft || initial;
 
   const note = {
-    title: initial.title || '',
-    content: initial.content || '',
-    categoryId: initial.categoryId || 'cat-ideas',
-    pinned: Boolean(initial.pinned),
-    linkedEventId: initial.linkedEventId || '',
-    linkedProjectId: initial.linkedProjectId || ''
+    noteKind: ['note', 'checklist', 'meeting'].includes(src.noteKind) ? src.noteKind : 'note',
+    title: src.title || '',
+    content: src.content || '',
+    checklistItems: Array.isArray(src.checklistItems) ? src.checklistItems : [],
+    tagsText: Array.isArray(src.tags) ? src.tags.join(', ') : String(src.tagsText || ''),
+    meetingMeta: src.meetingMeta || {
+      date: todayLocalISO(),
+      participants: '',
+      decisions: '',
+      actions: ''
+    },
+    categoryId: src.categoryId || 'cat-ideas',
+    pinned: Boolean(src.pinned),
+    archived: Boolean(src.archived),
+    linkedEventId: src.linkedEventId || '',
+    linkedProjectId: src.linkedProjectId || ''
   };
 
+  const aiReady = hasGeminiApiKey();
+
   openModal({
-    title: isEdit ? 'Modifica nota' : 'Nuova nota',
+    title: isEdit ? 'Modifica nota' : 'Nuova nota / checklist / riunione',
     size: 'lg',
     bodyHTML: `
       <form id="note-form" class="form-grid">
+        ${
+          savedDraft
+            ? `<div id="nt-draft-banner" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:var(--radius-sm);background:var(--accent-amber-soft);font-size:0.84rem;">
+                <span>📝 Bozza non salvata ripristinata automaticamente.</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-nt-discard-draft">Scarta bozza</button>
+              </div>`
+            : ''
+        }
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div class="segmented-control" role="tablist" aria-label="Tipo nota">
+            <button type="button" class="segmented-btn ${note.noteKind === 'note' ? 'active' : ''}" data-nt-kind="note">📝 Nota</button>
+            <button type="button" class="segmented-btn ${note.noteKind === 'checklist' ? 'active' : ''}" data-nt-kind="checklist">☑️ Checklist</button>
+            <button type="button" class="segmented-btn ${note.noteKind === 'meeting' ? 'active' : ''}" data-nt-kind="meeting">🤝 Riunione</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-nt-meeting-tpl" style="display:${note.noteKind === 'meeting' ? 'inline-flex' : 'none'};">📋 Schema riunione</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-nt-ai-assist" title="${aiReady ? 'Usa Gemini AI per riordinare o estrarre verbale' : 'Configura chiave API Gemini in Impostazioni'}">✨ ${note.noteKind === 'meeting' ? 'Verbale AI' : 'Riordina AI'}</button>
+          </div>
+        </div>
+
         <div class="form-field">
           <div class="field-label-bar">
             <label for="nt-title">Titolo</label>
             ${renderVoiceFieldControls('nt-title', { showListen: false })}
           </div>
-          <input id="nt-title" class="input" type="text" maxlength="160" value="${escapeHTML(note.title)}" placeholder="Titolo della nota...">
+          <input id="nt-title" class="input" type="text" maxlength="160" value="${escapeHTML(note.title)}" placeholder="Titolo della nota o della riunione...">
           <div class="voice-live-status" data-voice-status="nt-title"></div>
         </div>
+
+        <div id="nt-meeting-fields" class="form-grid" style="display:${note.noteKind === 'meeting' ? 'grid' : 'none'};gap:10px;padding:12px;border-radius:var(--radius-md);background:var(--bg-surface-alt, rgba(0,0,0,0.03));border:1px solid var(--border-subtle);">
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="nt-meet-date">Data riunione</label>
+              <input id="nt-meet-date" class="input" type="date" value="${escapeHTML(note.meetingMeta.date || todayLocalISO())}">
+            </div>
+            <div class="form-field">
+              <label for="nt-meet-participants">Partecipanti</label>
+              <input id="nt-meet-participants" class="input" type="text" maxlength="300" value="${escapeHTML(note.meetingMeta.participants || '')}" placeholder="Es. Marco, Giulia, Ing. Rossi">
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="nt-meet-decisions">Decisioni prese</label>
+              <textarea id="nt-meet-decisions" class="textarea" style="min-height:70px;" placeholder="Una decisione per riga...">${escapeHTML(note.meetingMeta.decisions || '')}</textarea>
+            </div>
+            <div class="form-field">
+              <label for="nt-meet-actions">Azioni da fare</label>
+              <textarea id="nt-meet-actions" class="textarea" style="min-height:70px;" placeholder="Chi fa cosa e entro quando...">${escapeHTML(note.meetingMeta.actions || '')}</textarea>
+            </div>
+          </div>
+        </div>
+
+        <div id="nt-checklist-fields" class="form-grid" style="display:${note.noteKind === 'checklist' ? 'grid' : 'none'};gap:8px;padding:12px;border-radius:var(--radius-md);background:var(--bg-surface-alt, rgba(0,0,0,0.03));border:1px solid var(--border-subtle);">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong style="font-size:0.88rem;">Voci della Checklist</strong>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-nt-add-chk">+ Aggiungi voce</button>
+          </div>
+          <div id="nt-checklist-rows" style="display:grid;gap:6px;"></div>
+        </div>
+
+        <div class="form-field" id="nt-content-wrap" style="display:${note.noteKind === 'checklist' ? 'none' : 'flex'};">
+          <div class="field-label-bar">
+            <label for="nt-content">${note.noteKind === 'meeting' ? 'Appunti / Trascrizione riunione' : 'Contenuto *'}</label>
+            ${renderVoiceFieldControls('nt-content', { showListen: true })}
+          </div>
+          <textarea id="nt-content" class="textarea" style="min-height:150px;" placeholder="Scrivi o detta qui i tuoi appunti...">${escapeHTML(note.content)}</textarea>
+          <div class="voice-live-status" data-voice-status="nt-content"></div>
+        </div>
+
+        <div id="nt-ai-result-box" style="display:none;padding:10px 12px;border-radius:var(--radius-md);background:var(--accent-amber-soft);font-size:0.86rem;"></div>
+
         <div class="form-row-2">
+          <div class="form-field">
+            <label for="nt-tags">Etichette / Tag (separati da virgola)</label>
+            <input id="nt-tags" class="input" type="text" maxlength="180" value="${escapeHTML(note.tagsText)}" placeholder="Es. casa, lavoro, idee, urgente">
+          </div>
           <div class="form-field">
             <label for="nt-category">Categoria</label>
             <select id="nt-category" class="select">
@@ -823,6 +934,9 @@ export async function openNoteModal(initial = {}) {
                 .join('')}
             </select>
           </div>
+        </div>
+
+        <div class="form-row-2">
           <div class="form-field">
             <label for="nt-project">Associa a un Obiettivo (opzionale)</label>
             <select id="nt-project" class="select">
@@ -835,51 +949,246 @@ export async function openNoteModal(initial = {}) {
                 .join('')}
             </select>
           </div>
-        </div>
-        <div class="form-field">
-          <label for="nt-event">Associa a un Appuntamento (opzionale)</label>
-          <select id="nt-event" class="select">
-            <option value="">— Nessun appuntamento —</option>
-            ${events
-              .map(
-                (ev) =>
-                  `<option value="${escapeHTML(ev.id)}" ${ev.id === note.linkedEventId ? 'selected' : ''}>${escapeHTML(formatDateIT(ev.date))} · ${escapeHTML(ev.title)}</option>`
-              )
-              .join('')}
-          </select>
-        </div>
-        <div class="form-field">
-          <div class="field-label-bar">
-            <label for="nt-content">Contenuto *</label>
-            ${renderVoiceFieldControls('nt-content', { showListen: true })}
+          <div class="form-field">
+            <label for="nt-event">Associa a un Appuntamento (opzionale)</label>
+            <select id="nt-event" class="select">
+              <option value="">— Nessun appuntamento —</option>
+              ${events
+                .map(
+                  (ev) =>
+                    `<option value="${escapeHTML(ev.id)}" ${ev.id === note.linkedEventId ? 'selected' : ''}>${escapeHTML(formatDateIT(ev.date))} · ${escapeHTML(ev.title)}</option>`
+                )
+                .join('')}
+            </select>
           </div>
-          <textarea id="nt-content" class="textarea" style="min-height:170px;" placeholder="Scrivi o detta qui i tuoi appunti...">${escapeHTML(note.content)}</textarea>
-          <div class="voice-live-status" data-voice-status="nt-content"></div>
         </div>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.92rem;">
-          <input id="nt-pinned" type="checkbox" ${note.pinned ? 'checked' : ''}>
-          <span>📌 Fissa questa nota in evidenza</span>
-        </label>
+
+        <div style="display:flex;flex-wrap:wrap;gap:16px;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.9rem;">
+            <input id="nt-pinned" type="checkbox" ${note.pinned ? 'checked' : ''}>
+            <span>📌 Fissa in evidenza</span>
+          </label>
+          ${
+            isEdit
+              ? `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.9rem;">
+                  <input id="nt-archived" type="checkbox" ${note.archived ? 'checked' : ''}>
+                  <span>📦 Archiviata</span>
+                </label>`
+              : ''
+          }
+        </div>
       </form>
     `,
     footerHTML: `
-      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-nt-delete" style="margin-right:auto;">Elimina</button>' : ''}
+      ${isEdit ? '<button type="button" class="btn btn-danger" id="btn-nt-delete" style="margin-right:auto;">Nel cestino</button>' : ''}
       <button type="button" class="btn btn-secondary" data-modal-close>Annulla</button>
       <button type="submit" form="note-form" class="btn btn-primary">Salva nota</button>
     `,
     onMount(dialog) {
+      let currentKind = note.noteKind;
+      const chkRowsWrap = dialog.querySelector('#nt-checklist-rows');
+      const meetFields = dialog.querySelector('#nt-meeting-fields');
+      const chkFields = dialog.querySelector('#nt-checklist-fields');
+      const contentWrap = dialog.querySelector('#nt-content-wrap');
+      const tplBtn = dialog.querySelector('#btn-nt-meeting-tpl');
+      const aiBtn = dialog.querySelector('#btn-nt-ai-assist');
+      const aiBox = dialog.querySelector('#nt-ai-result-box');
+
+      const addChecklistRow = (text = '', checked = false, id = '') => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;';
+        row.dataset.chkId = id || `chk-${Math.random().toString(36).slice(2, 10)}`;
+        row.innerHTML = `
+          <input type="checkbox" class="nt-chk-box" ${checked ? 'checked' : ''} aria-label="Completata">
+          <input type="text" class="input nt-chk-text" style="flex:1;" value="${escapeHTML(text)}" placeholder="Voce da spuntare...">
+          <button type="button" class="btn-icon-only nt-chk-rm" style="width:32px;height:32px;" title="Rimuovi voce">✕</button>
+        `;
+        row.querySelector('.nt-chk-rm')?.addEventListener('click', () => {
+          row.remove();
+          persistDraft();
+        });
+        row.querySelector('.nt-chk-text')?.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            const next = addChecklistRow('', false);
+            next.querySelector('.nt-chk-text')?.focus();
+          }
+        });
+        row.querySelector('.nt-chk-text')?.addEventListener('input', persistDraft);
+        row.querySelector('.nt-chk-box')?.addEventListener('change', persistDraft);
+        chkRowsWrap.appendChild(row);
+        return row;
+      };
+
+      const readChecklistRows = () =>
+        [...chkRowsWrap.children]
+          .map((row) => ({
+            id: row.dataset.chkId,
+            text: row.querySelector('.nt-chk-text')?.value?.trim() || '',
+            checked: Boolean(row.querySelector('.nt-chk-box')?.checked)
+          }))
+          .filter((r) => r.text.length > 0);
+
+      if (note.checklistItems.length > 0) {
+        note.checklistItems.forEach((it) => addChecklistRow(it.text, it.checked, it.id));
+      } else {
+        addChecklistRow('', false);
+      }
+
+      const persistDraft = () => {
+        if (isEdit) return;
+        const payload = {
+          noteKind: currentKind,
+          title: dialog.querySelector('#nt-title')?.value || '',
+          content: dialog.querySelector('#nt-content')?.value || '',
+          checklistItems: readChecklistRows(),
+          tagsText: dialog.querySelector('#nt-tags')?.value || '',
+          categoryId: dialog.querySelector('#nt-category')?.value || 'cat-ideas',
+          pinned: Boolean(dialog.querySelector('#nt-pinned')?.checked),
+          meetingMeta: {
+            date: dialog.querySelector('#nt-meet-date')?.value || todayLocalISO(),
+            participants: dialog.querySelector('#nt-meet-participants')?.value || '',
+            decisions: dialog.querySelector('#nt-meet-decisions')?.value || '',
+            actions: dialog.querySelector('#nt-meet-actions')?.value || ''
+          }
+        };
+        if (payload.title || payload.content || payload.checklistItems.length > 0) {
+          saveNoteDraft(payload);
+        }
+      };
+
+      const applyKindUI = (kind) => {
+        currentKind = kind;
+        dialog.querySelectorAll('[data-nt-kind]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.ntKind === kind);
+        });
+        if (meetFields) meetFields.style.display = kind === 'meeting' ? 'grid' : 'none';
+        if (chkFields) chkFields.style.display = kind === 'checklist' ? 'grid' : 'none';
+        if (contentWrap) contentWrap.style.display = kind === 'checklist' ? 'none' : 'flex';
+        if (tplBtn) tplBtn.style.display = kind === 'meeting' ? 'inline-flex' : 'none';
+        if (aiBtn) aiBtn.textContent = kind === 'meeting' ? '✨ Verbale AI' : '✨ Riordina AI';
+        persistDraft();
+      };
+
+      dialog.querySelectorAll('[data-nt-kind]').forEach((btn) => {
+        btn.addEventListener('click', () => applyKindUI(btn.dataset.ntKind));
+      });
+
+      dialog.querySelector('#btn-nt-add-chk')?.addEventListener('click', () => {
+        const row = addChecklistRow('', false);
+        row.querySelector('.nt-chk-text')?.focus();
+      });
+
+      dialog.querySelector('#btn-nt-discard-draft')?.addEventListener('click', () => {
+        clearNoteDraft();
+        dialog.querySelector('#nt-draft-banner')?.remove();
+        dialog.querySelector('#nt-title').value = '';
+        dialog.querySelector('#nt-content').value = '';
+        dialog.querySelector('#nt-tags').value = '';
+        chkRowsWrap.innerHTML = '';
+        addChecklistRow('', false);
+        showToast('Bozza scartata.', 'info');
+      });
+
+      dialog.querySelector('#btn-nt-meeting-tpl')?.addEventListener('click', () => {
+        const contentEl = dialog.querySelector('#nt-content');
+        const tpl = 'ORDINE DEL GIORNO:\n- \n\nPUNTI DISCUSSI:\n- \n\nPROSSIMI PASSI:\n- ';
+        contentEl.value = contentEl.value.trim() ? `${contentEl.value.trim()}\n\n${tpl}` : tpl;
+        persistDraft();
+      });
+
+      dialog.querySelector('#note-form')?.addEventListener('input', persistDraft);
+
+      aiBtn?.addEventListener('click', async () => {
+        if (!hasGeminiApiKey()) {
+          showToast(
+            'Inserisci la tua chiave API Gemini gratuita in «Backup e Opzioni» per usare le funzioni AI.',
+            'warning',
+            5000
+          );
+          return;
+        }
+        const titleVal = dialog.querySelector('#nt-title').value;
+        const contentVal =
+          currentKind === 'checklist'
+            ? readChecklistRows().map((r) => r.text).join('\n')
+            : dialog.querySelector('#nt-content').value;
+        if (!contentVal.trim()) {
+          showToast('Scrivi o detta prima qualche appunto da elaborare con AI.', 'warning');
+          return;
+        }
+
+        aiBtn.disabled = true;
+        const origLabel = aiBtn.textContent;
+        aiBtn.textContent = '⏳ Elaborazione...';
+        try {
+          if (currentKind === 'meeting') {
+            const res = await aiAnalyzeMeeting({
+              title: titleVal,
+              date: dialog.querySelector('#nt-meet-date')?.value || '',
+              participants: dialog.querySelector('#nt-meet-participants')?.value || '',
+              content: contentVal
+            });
+            if (res.decisions) dialog.querySelector('#nt-meet-decisions').value = res.decisions;
+            if (res.actions) dialog.querySelector('#nt-meet-actions').value = res.actions;
+            if (aiBox) {
+              aiBox.style.display = 'block';
+              aiBox.innerHTML = `
+                <strong>✨ Riepilogo AI:</strong>
+                <p style="margin:4px 0 8px;white-space:pre-line;">${escapeHTML(res.summary || '')}</p>
+                ${
+                  res.followUpEmail
+                    ? `<details><summary style="cursor:pointer;font-weight:600;">✉️ Bozza email di riepilogo (clicca per aprire)</summary><pre style="white-space:pre-wrap;font-family:inherit;margin-top:6px;">${escapeHTML(res.followUpEmail)}</pre></details>`
+                    : ''
+                }
+              `;
+            }
+            showToast('Verbale e azioni estratti con Gemini AI! Controlla prima di salvare.');
+          } else {
+            const res = await aiOrganizeNote({ title: titleVal, content: contentVal });
+            if (res.title && !titleVal.trim()) dialog.querySelector('#nt-title').value = res.title;
+            if (res.cleanContent) dialog.querySelector('#nt-content').value = res.cleanContent;
+            if (Array.isArray(res.tags) && res.tags.length > 0) {
+              const curTags = dialog.querySelector('#nt-tags').value;
+              dialog.querySelector('#nt-tags').value = [curTags, ...res.tags].filter(Boolean).join(', ');
+            }
+            showToast('Nota riordinata con Gemini AI! Controlla prima di salvare.');
+          }
+          persistDraft();
+        } catch (err) {
+          showToast(err.message || 'Errore chiamata Gemini AI.', 'error', 5000);
+        } finally {
+          aiBtn.disabled = false;
+          aiBtn.textContent = origLabel;
+        }
+      });
+
       dialog.querySelector('#note-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
           await plannerService.saveNote({
             id: initial.id,
+            noteKind: currentKind,
             title: dialog.querySelector('#nt-title').value,
             categoryId: dialog.querySelector('#nt-category').value,
             linkedProjectId: dialog.querySelector('#nt-project').value || null,
             linkedEventId: dialog.querySelector('#nt-event').value || null,
             content: dialog.querySelector('#nt-content').value,
-            pinned: dialog.querySelector('#nt-pinned').checked
+            checklistItems: currentKind === 'checklist' ? readChecklistRows() : [],
+            tags: dialog.querySelector('#nt-tags').value,
+            meetingMeta:
+              currentKind === 'meeting'
+                ? {
+                    date: dialog.querySelector('#nt-meet-date').value,
+                    participants: dialog.querySelector('#nt-meet-participants').value,
+                    decisions: dialog.querySelector('#nt-meet-decisions').value,
+                    actions: dialog.querySelector('#nt-meet-actions').value
+                  }
+                : null,
+            pinned: dialog.querySelector('#nt-pinned').checked,
+            archived: isEdit ? Boolean(dialog.querySelector('#nt-archived')?.checked) : false
           });
+          if (!isEdit) clearNoteDraft();
           closeModal();
           showToast(isEdit ? 'Nota aggiornata.' : 'Nota salvata.');
         } catch (err) {
@@ -889,14 +1198,67 @@ export async function openNoteModal(initial = {}) {
 
       dialog.querySelector('#btn-nt-delete')?.addEventListener('click', async () => {
         const ok = await confirmModal({
-          title: 'Elimina nota',
-          message: `Vuoi eliminare la nota "${note.title || 'senza titolo'}"?`,
-          confirmLabel: 'Elimina',
+          title: 'Sposta nota nel cestino',
+          message: `Vuoi spostare "${note.title || 'senza titolo'}" nel cestino? Potrai ripristinarla entro 30 giorni.`,
+          confirmLabel: 'Sposta nel cestino',
           danger: true
         });
         if (ok) {
           await plannerService.deleteNote(initial.id);
-          showToast('Nota eliminata.');
+          showToast('Nota spostata nel cestino (ripristinabile per 30 giorni).');
+        }
+      });
+    }
+  });
+}
+
+/* ==================== MODALE DOMANDE AI SU NOTE E RIUNIONI ==================== */
+export async function openAskNotesAIModal() {
+  const activeNotes = await plannerService.getNotes();
+  const ready = hasGeminiApiKey();
+
+  openModal({
+    title: '🤖 Chiedi ai tuoi Appunti e Riunioni (Gemini AI)',
+    size: 'lg',
+    bodyHTML: `
+      <div class="form-grid" style="gap:12px;">
+        ${
+          !ready
+            ? `<div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--accent-amber-soft);font-size:0.86rem;">
+                Per usare questa funzione inserisci la tua chiave API gratuita di Google Gemini nella sezione <a href="#/settings" style="text-decoration:underline;font-weight:650;" data-modal-close>Backup e Opzioni</a>.
+              </div>`
+            : `<p style="font-size:0.86rem;color:var(--text-secondary);">Interroga fino a 15 note/riunioni attive (attualmente ${Math.min(15, activeNotes.length)} disponibili). I testi vengono inviati a Google Gemini solo quando premi «Chiedi».</p>`
+        }
+        <form id="ask-notes-form" style="display:flex;flex-wrap:wrap;gap:8px;">
+          <input id="ask-notes-q" class="input" type="text" style="flex:1 1 260px;" placeholder="Es. Quali decisioni abbiamo preso nell'ultima riunione?" ${ready ? '' : 'disabled'}>
+          <button type="submit" class="btn btn-primary" id="btn-ask-notes-go" ${ready ? '' : 'disabled'}>Chiedi</button>
+        </form>
+        <div id="ask-notes-answer" class="card" style="min-height:90px;white-space:pre-line;font-size:0.9rem;color:var(--text-secondary);">
+          La risposta apparirà qui citando i titoli delle note trovate.
+        </div>
+      </div>
+    `,
+    footerHTML: `<button type="button" class="btn btn-secondary" data-modal-close>Chiudi</button>`,
+    onMount(dialog) {
+      dialog.querySelector('#ask-notes-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = dialog.querySelector('#ask-notes-q')?.value?.trim() || '';
+        const ansBox = dialog.querySelector('#ask-notes-answer');
+        const goBtn = dialog.querySelector('#btn-ask-notes-go');
+        if (!q) return;
+        if (activeNotes.length === 0) {
+          ansBox.textContent = 'Non ci sono note attive su cui effettuare la ricerca.';
+          return;
+        }
+        goBtn.disabled = true;
+        ansBox.textContent = '⏳ Consultazione degli appunti con Gemini in corso...';
+        try {
+          const answer = await aiAskAcrossNotes(q, activeNotes);
+          ansBox.textContent = answer;
+        } catch (err) {
+          ansBox.textContent = `⚠️ ${err.message || 'Errore chiamata AI.'}`;
+        } finally {
+          goBtn.disabled = false;
         }
       });
     }

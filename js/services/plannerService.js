@@ -7,6 +7,11 @@ import {
   upsertRecord
 } from '../core/db.js';
 import {
+  normalizeTagsList,
+  parseGoogleKeepJSON,
+  parseSamsungNotesTxt
+} from '../core/notesImport.js';
+import {
   computeNextTaskDueDate,
   expandEventsForRange,
   isRecurringRule,
@@ -511,6 +516,12 @@ export const plannerService = {
       list = list.filter((n) => (n.type || 'note') === 'note');
     }
 
+    if (filters.archivedOnly) {
+      list = list.filter((n) => Boolean(n.archived));
+    } else if (!filters.includeArchived && filters.type !== 'diary' && filters.type !== 'all') {
+      list = list.filter((n) => !n.archived);
+    }
+
     if (filters.categoryId && filters.categoryId !== 'all') {
       list = list.filter((n) => n.categoryId === filters.categoryId);
     }
@@ -524,14 +535,37 @@ export const plannerService = {
       list = list.filter((n) => Boolean(n.pinned));
     } else if (filters.filterMode === 'linked') {
       list = list.filter((n) => Boolean(n.linkedEventId || n.linkedProjectId));
+    } else if (filters.filterMode === 'checklist') {
+      list = list.filter((n) => n.noteKind === 'checklist');
+    } else if (filters.filterMode === 'meeting') {
+      list = list.filter((n) => n.noteKind === 'meeting');
+    }
+    if (filters.tag && filters.tag !== 'all') {
+      const targetTag = String(filters.tag).toLowerCase();
+      list = list.filter(
+        (n) =>
+          Array.isArray(n.tags) &&
+          n.tags.some((t) => String(t || '').toLowerCase() === targetTag)
+      );
     }
     if (filters.search && filters.search.trim()) {
       const q = filters.search.trim().toLowerCase();
-      list = list.filter(
-        (n) =>
+      list = list.filter((n) => {
+        const checklistText = Array.isArray(n.checklistItems)
+          ? n.checklistItems.map((i) => i.text || '').join(' ')
+          : '';
+        const tagsText = Array.isArray(n.tags) ? n.tags.join(' ') : '';
+        const meetText = n.meetingMeta
+          ? `${n.meetingMeta.participants || ''} ${n.meetingMeta.decisions || ''} ${n.meetingMeta.actions || ''}`
+          : '';
+        return (
           (n.title || '').toLowerCase().includes(q) ||
-          (n.content || '').toLowerCase().includes(q)
-      );
+          (n.content || '').toLowerCase().includes(q) ||
+          checklistText.toLowerCase().includes(q) ||
+          tagsText.toLowerCase().includes(q) ||
+          meetText.toLowerCase().includes(q)
+        );
+      });
     }
 
     return list.sort((a, b) => {
@@ -546,24 +580,91 @@ export const plannerService = {
     return getRecordById('notes', id);
   },
 
-  async saveNote(input) {
+  async getAllNoteTags() {
+    const notes = await this.getNotes({ includeArchived: true });
+    const set = new Set();
+    for (const n of notes) {
+      if (Array.isArray(n.tags)) {
+        for (const t of n.tags) {
+          if (t && String(t).trim()) set.add(String(t).trim());
+        }
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'it'));
+  },
+
+  async saveNote(input, { silent = false } = {}) {
+    const noteKind = ['note', 'checklist', 'meeting'].includes(input?.noteKind)
+      ? input.noteKind
+      : 'note';
     const title = String(input?.title || '').trim();
     const content = String(input?.content || '').trim();
-    if (!title && !content) {
-      throw new Error('Inserisci almeno un titolo o un testo per la nota.');
+    const checklistItems = Array.isArray(input?.checklistItems)
+      ? input.checklistItems
+          .map((item) => ({
+            id: item?.id || `chk-${Math.random().toString(36).slice(2, 10)}`,
+            text: String(item?.text || '').trim(),
+            checked: Boolean(item?.checked)
+          }))
+          .filter((item) => item.text.length > 0)
+      : [];
+
+    if (!title && !content && checklistItems.length === 0) {
+      throw new Error('Inserisci almeno un titolo, un testo o una voce della checklist.');
     }
+
+    const tags = normalizeTagsList(input?.tags || []);
+    const meetingMeta =
+      noteKind === 'meeting'
+        ? {
+            date: isValidYMD(input?.meetingMeta?.date)
+              ? input.meetingMeta.date
+              : todayLocalISO(),
+            participants: String(input?.meetingMeta?.participants || '').trim().slice(0, 300),
+            decisions: String(input?.meetingMeta?.decisions || '').trim().slice(0, 2000),
+            actions: String(input?.meetingMeta?.actions || '').trim().slice(0, 2000)
+          }
+        : null;
+
+    const effectiveContent =
+      noteKind === 'checklist' && !content && checklistItems.length > 0
+        ? checklistItems.map((i) => `${i.checked ? '[x]' : '[ ]'} ${i.text}`).join('\n')
+        : content;
 
     const saved = await upsertRecord('notes', {
       id: input.id || undefined,
       type: 'note',
-      title: title || 'Nota senza titolo',
-      content,
+      noteKind,
+      title: title || (noteKind === 'meeting' ? 'Riunione senza titolo' : 'Nota senza titolo'),
+      content: effectiveContent,
+      checklistItems: noteKind === 'checklist' ? checklistItems : [],
+      tags,
+      archived: Boolean(input?.archived),
+      meetingMeta,
       categoryId: input?.categoryId || 'cat-ideas',
       pinned: Boolean(input?.pinned),
       linkedEventId: input?.linkedEventId || null,
-      linkedProjectId: input?.linkedProjectId || null
+      linkedProjectId: input?.linkedProjectId || null,
+      purged: false
     });
 
+    if (!silent) {
+      store.emit('data:changed', { entity: 'notes', record: saved });
+    }
+    return saved;
+  },
+
+  async toggleNoteChecklistItem(noteId, itemId) {
+    const note = await getRecordById('notes', noteId);
+    if (!note || !Array.isArray(note.checklistItems)) return null;
+    const nextItems = note.checklistItems.map((it) =>
+      it.id === itemId ? { ...it, checked: !it.checked } : it
+    );
+    const saved = await upsertRecord('notes', {
+      ...note,
+      checklistItems: nextItems,
+      content: nextItems.map((i) => `${i.checked ? '[x]' : '[ ]'} ${i.text}`).join('\n')
+    });
     store.emit('data:changed', { entity: 'notes', record: saved });
     return saved;
   },
@@ -579,10 +680,142 @@ export const plannerService = {
     return saved;
   },
 
+  async toggleNoteArchived(id) {
+    const note = await getRecordById('notes', id);
+    if (!note) return null;
+    const saved = await upsertRecord('notes', {
+      ...note,
+      archived: !note.archived,
+      pinned: note.archived ? note.pinned : false
+    });
+    store.emit('data:changed', { entity: 'notes', record: saved });
+    return saved;
+  },
+
   async deleteNote(id) {
     await softDeleteRecord('notes', id);
     store.emit('data:changed', { entity: 'notes', deletedId: id });
     return true;
+  },
+
+  async getTrashedNotes(maxDays = 30) {
+    await this.purgeExpiredTrashedNotes(maxDays);
+    const all = await getAllRecords('notes', { includeDeleted: true });
+    return all
+      .filter((n) => (n.type || 'note') === 'note' && Boolean(n.deletedAt) && !n.purged)
+      .sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || '')));
+  },
+
+  async restoreTrashedNote(id) {
+    const note = await getRecordById('notes', id, { includeDeleted: true });
+    if (!note || note.purged) return null;
+    const saved = await upsertRecord('notes', {
+      ...note,
+      deletedAt: null,
+      purged: false
+    });
+    store.emit('data:changed', { entity: 'notes', record: saved });
+    return saved;
+  },
+
+  async purgeTrashedNote(id) {
+    const note = await getRecordById('notes', id, { includeDeleted: true });
+    if (!note) return false;
+    // Mantiene un segnaposto tecnico vuoto con deletedAt così Google Drive Sync non ripristina la nota da altri dispositivi
+    await upsertRecord('notes', {
+      id: note.id,
+      type: 'note',
+      title: '',
+      content: '',
+      checklistItems: [],
+      tags: [],
+      meetingMeta: null,
+      deletedAt: note.deletedAt || nowISO(),
+      purged: true
+    });
+    store.emit('data:changed', { entity: 'notes', purgedId: id });
+    return true;
+  },
+
+  async purgeExpiredTrashedNotes(maxDays = 30) {
+    const all = await getAllRecords('notes', { includeDeleted: true });
+    const cutoffMs = Date.now() - maxDays * 24 * 60 * 60 * 1000;
+    let purgedCount = 0;
+    for (const n of all) {
+      if ((n.type || 'note') !== 'note' || !n.deletedAt || n.purged) continue;
+      const delMs = new Date(n.deletedAt).getTime();
+      if (!Number.isNaN(delMs) && delMs < cutoffMs) {
+        await upsertRecord('notes', {
+          id: n.id,
+          type: 'note',
+          title: '',
+          content: '',
+          checklistItems: [],
+          tags: [],
+          meetingMeta: null,
+          deletedAt: n.deletedAt,
+          purged: true
+        });
+        purgedCount++;
+      }
+    }
+    return purgedCount;
+  },
+
+  async importNotesFromKeepFiles(fileEntries = []) {
+    const existing = await this.getNotes({ includeArchived: true });
+    const existingKeys = new Set(
+      existing.map((n) => `${(n.title || '').toLowerCase()}::${(n.content || '').slice(0, 120).toLowerCase()}`)
+    );
+    let imported = 0;
+    let skipped = 0;
+    for (const entry of fileEntries) {
+      const parsed = parseGoogleKeepJSON(entry.text, entry.name);
+      if (!parsed || parsed.trashed) {
+        skipped++;
+        continue;
+      }
+      const key = `${parsed.title.toLowerCase()}::${(parsed.content || '').slice(0, 120).toLowerCase()}`;
+      if (existingKeys.has(key)) {
+        skipped++;
+        continue;
+      }
+      existingKeys.add(key);
+      await this.saveNote(parsed, { silent: true });
+      imported++;
+    }
+    if (imported > 0) {
+      store.emit('data:changed', { entity: 'notes', source: 'keep-import', imported });
+    }
+    return { imported, skipped };
+  },
+
+  async importNotesFromSamsungFiles(fileEntries = []) {
+    const existing = await this.getNotes({ includeArchived: true });
+    const existingKeys = new Set(
+      existing.map((n) => `${(n.title || '').toLowerCase()}::${(n.content || '').slice(0, 120).toLowerCase()}`)
+    );
+    let imported = 0;
+    let skipped = 0;
+    for (const entry of fileEntries) {
+      const parsed = parseSamsungNotesTxt(entry.text, entry.name);
+      if (!parsed) {
+        skipped++;
+        continue;
+      }
+      const key = `${parsed.title.toLowerCase()}::${(parsed.content || '').slice(0, 120).toLowerCase()}`;
+      if (existingKeys.has(key)) {
+        skipped++;
+        continue;
+      }
+      existingKeys.add(key);
+      await this.saveNote(parsed, { silent: true });
+      imported++;
+    }
+    if (imported > 0) {
+      store.emit('data:changed', { entity: 'notes', source: 'samsung-import', imported });
+    }
+    return { imported, skipped };
   },
 
   async getDiaryEntries({ search = '' } = {}) {

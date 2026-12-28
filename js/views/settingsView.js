@@ -14,6 +14,14 @@ import {
   TARGET_GITHUB_ORIGIN
 } from '../core/driveSync.js';
 import {
+  clearGeminiApiKey,
+  DEFAULT_GEMINI_MODEL,
+  getGeminiApiKey,
+  getGeminiModel,
+  saveGeminiApiKey,
+  saveGeminiModel
+} from '../core/geminiClient.js';
+import {
   getHolidayPrefs,
   MONTHS_IT,
   saveHolidayPrefs
@@ -340,6 +348,60 @@ export async function renderSettingsView(container) {
         </div>
       </article>
 
+      <!-- Importazione Note esterne (Google Keep & Samsung Notes) -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">📥 Importa Note da Google Keep e Samsung Notes</h2>
+        </div>
+        <p style="font-size:0.88rem;color:var(--text-secondary);margin-bottom:12px;">
+          Importa più file insieme dentro <strong>Diario e Note</strong> senza creare duplicati. Le liste con caselle vengono convertite automaticamente in Checklist.
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+            <span>Importa Google Keep (.json)</span>
+            <input type="file" id="input-import-keep" accept=".json,application/json" multiple style="display:none;">
+          </label>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+            <span>Importa Samsung Notes (.txt)</span>
+            <input type="file" id="input-import-samsung" accept=".txt,text/plain" multiple style="display:none;">
+          </label>
+        </div>
+      </article>
+
+      <!-- Assistente AI Gemini (opzionale) -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">🤖 Assistente AI Gemini (opzionale)</h2>
+        </div>
+        <p style="font-size:0.86rem;color:var(--text-secondary);margin-bottom:12px;">
+          Facoltativo: inserisci la tua chiave API gratuita di Google AI Studio per riordinare note, estrarre verbali/email dalle riunioni e fare domande ai tuoi appunti. La chiave resta salvata solo su questo dispositivo.
+        </p>
+        <form id="gemini-settings-form" class="form-grid" style="gap:10px;">
+          <div class="form-field">
+            <label for="gemini-api-key">Chiave API Gemini</label>
+            <div style="display:flex;gap:8px;">
+              <input id="gemini-api-key" class="input" type="password" style="flex:1;" value="${escapeHTML(getGeminiApiKey())}" placeholder="AIza...">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-gemini-key">Mostra</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="gemini-model">Modello</label>
+            <select id="gemini-model" class="select">
+              <option value="gemini-2.5-flash" ${getGeminiModel() === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Consigliato · veloce ed economico)</option>
+              <option value="gemini-2.5-pro" ${getGeminiModel() === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Analisi approfondite)</option>
+            </select>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="submit" class="btn btn-primary btn-sm">Salva chiave AI</button>
+            ${
+              getGeminiApiKey()
+                ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-clear-gemini-key" style="color:var(--danger);">Rimuovi chiave</button>`
+                : ''
+            }
+          </div>
+        </form>
+      </article>
+
       <!-- Categorie Personalizzate -->
       <article class="card" style="grid-column: 1 / -1;">
         <div class="card-header">
@@ -606,6 +668,54 @@ export async function renderSettingsView(container) {
   });
 
   // Gestione categorie
+  container.querySelector('#input-import-keep')?.addEventListener('change', async (e) => {
+    const files = [...(e.target.files || [])];
+    if (files.length === 0) return;
+    try {
+      const entries = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
+      const res = await plannerService.importNotesFromKeepFiles(entries);
+      showToast(`Google Keep: importate ${res.imported} note (${res.skipped} saltate).`);
+    } catch (err) {
+      showToast(err.message || 'Errore importazione Google Keep.', 'error');
+    }
+    e.target.value = '';
+  });
+
+  container.querySelector('#input-import-samsung')?.addEventListener('change', async (e) => {
+    const files = [...(e.target.files || [])];
+    if (files.length === 0) return;
+    try {
+      const entries = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
+      const res = await plannerService.importNotesFromSamsungFiles(entries);
+      showToast(`Samsung Notes: importate ${res.imported} note (${res.skipped} saltate).`);
+    } catch (err) {
+      showToast(err.message || 'Errore importazione Samsung Notes.', 'error');
+    }
+    e.target.value = '';
+  });
+
+  const gemInput = container.querySelector('#gemini-api-key');
+  container.querySelector('#btn-toggle-gemini-key')?.addEventListener('click', (e) => {
+    if (!gemInput) return;
+    const isPwd = gemInput.type === 'password';
+    gemInput.type = isPwd ? 'text' : 'password';
+    e.currentTarget.textContent = isPwd ? 'Nascondi' : 'Mostra';
+  });
+
+  container.querySelector('#gemini-settings-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveGeminiApiKey(gemInput?.value || '');
+    saveGeminiModel(container.querySelector('#gemini-model')?.value || DEFAULT_GEMINI_MODEL);
+    showToast('Impostazioni Gemini AI salvate localmente.');
+    renderSettingsView(container);
+  });
+
+  container.querySelector('#btn-clear-gemini-key')?.addEventListener('click', () => {
+    clearGeminiApiKey();
+    showToast('Chiave API Gemini rimossa.');
+    renderSettingsView(container);
+  });
+
   container.querySelector('#btn-new-cat')?.addEventListener('click', () => {
     openCategoryModal();
   });

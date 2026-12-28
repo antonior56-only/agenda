@@ -17,6 +17,20 @@ let activeRecognition = null;
 let activeDictationTarget = null;
 let activeDictationBtn = null;
 let activeDictationStatusEl = null;
+const lastDictationUndoMap = new WeakMap();
+
+export function undoLastDictation(inputEl) {
+  if (!inputEl) return false;
+  const snap = lastDictationUndoMap.get(inputEl);
+  if (!snap) return false;
+  inputEl.value = snap.value;
+  try {
+    inputEl.setSelectionRange(snap.cursor, snap.cursor);
+  } catch (_) {}
+  lastDictationUndoMap.delete(inputEl);
+  inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
 
 /* ==================== PREFERENZE VOCE ==================== */
 
@@ -562,12 +576,20 @@ export function toggleDictationForInput(inputEl, buttonEl, statusEl = null) {
       const res = event.results[i];
       const transcript = res[0]?.transcript || '';
       if (res.isFinal) {
+        const prevVal = inputEl.value;
+        const prevCursor =
+          typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : prevVal.length;
         const { value, cursor } = insertDictatedText(
-          inputEl.value,
+          prevVal,
           inputEl.selectionStart,
           inputEl.selectionEnd,
           transcript
         );
+        if (value !== prevVal) {
+          lastDictationUndoMap.set(inputEl, { value: prevVal, cursor: prevCursor });
+          const undoBtn = document.querySelector(`[data-undo-dictate-for="${inputEl.id}"]`);
+          if (undoBtn) undoBtn.hidden = false;
+        }
         inputEl.value = value;
         try {
           inputEl.setSelectionRange(cursor, cursor);
@@ -626,6 +648,7 @@ export function renderVoiceFieldControls(targetInputId, { showListen = true } = 
   return `
     <span class="voice-field-actions">
       <button type="button" class="btn-voice-chip" data-dictate-for="${targetInputId}" aria-pressed="false" title="Detta con la voce in italiano">🎙️ Detta</button>
+      <button type="button" class="btn-voice-chip" data-undo-dictate-for="${targetInputId}" hidden title="Annulla l'ultima frase dettata">↶ Annulla frase</button>
       ${
         showListen
           ? `<button type="button" class="btn-voice-chip" data-listen-for="${targetInputId}" data-speak-id="field-${targetInputId}" title="Ascolta il testo di questo campo">🔊 Ascolta</button>`
@@ -644,6 +667,17 @@ export function bindVoiceFieldControls(rootEl) {
       const inputEl = rootEl.querySelector(`#${targetId}`);
       const statusEl = rootEl.querySelector(`[data-voice-status="${targetId}"]`);
       toggleDictationForInput(inputEl, btn, statusEl);
+    });
+  });
+
+  rootEl.querySelectorAll('[data-undo-dictate-for]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.undoDictateFor;
+      const inputEl = rootEl.querySelector(`#${targetId}`);
+      if (undoLastDictation(inputEl)) {
+        btn.hidden = true;
+        showToast('Ultima frase dettata annullata.', 'info');
+      }
     });
   });
 
